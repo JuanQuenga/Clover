@@ -5,7 +5,7 @@ import { BookmarksColumn } from "../../src/components/newtab/BookmarksColumn";
 import { HeroBlock } from "../../src/components/newtab/HeroBlock";
 import type { SearchMode } from "../../src/components/newtab/NewTabHelp";
 import { ExtensionAccountControl } from "../../src/components/access/ExtensionAccess";
-import { BookOpen, Calculator, ClipboardCheck, ScanLine, Settings } from "lucide-react";
+import { BookOpen, Calculator, ClipboardCheck, ScanLine, Settings, Store } from "lucide-react";
 import { AppClipQrIcon } from "../../src/components/icons/AppClipQrIcon";
 import { TabManager } from "../../src/utils/tab-manager";
 import { getShopifyAuditConnection, openShopifyAudit } from "../../src/shopify-audit/client";
@@ -187,6 +187,16 @@ export default function NewTab() {
             >
               <ClipboardCheck aria-hidden="true" />
               <span>{auditBusy ? "Opening…" : "Audit"}</span>
+            </button>
+            <button
+              type="button"
+              className="newtab-settings-button newtab-audit-button"
+              onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("/shopify-floor.html"), active: true })}
+              aria-label="Open the front of store floor map"
+              data-tooltip="Shelves and display cases"
+            >
+              <Store aria-hidden="true" />
+              <span>Floor</span>
             </button>
             <button
               type="button"

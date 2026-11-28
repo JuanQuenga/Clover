@@ -41,6 +41,7 @@ test("Shopify audit commands addressed to the offscreen document bypass backgrou
     "shopifyAuditOffscreenListYesterday",
     "shopifyAuditOffscreenSearchProducts",
     "shopifyAuditOffscreenProductDetails",
+    "shopifyAuditOffscreenFrontInventory",
   ]) {
     assert.equal(isShopifyAuditOffscreenRuntimeMessage({ action }), true);
   }

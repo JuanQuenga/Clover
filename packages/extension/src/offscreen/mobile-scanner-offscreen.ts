@@ -314,6 +314,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     || message.action === "shopifyAuditOffscreenListYesterday"
     || message.action === "shopifyAuditOffscreenSearchProducts"
     || message.action === "shopifyAuditOffscreenProductDetails"
+    || message.action === "shopifyAuditOffscreenFrontInventory"
     || message.action === "shopifyAuditOffscreenHiddenProducts"
     || message.action === "shopifyAuditOffscreenSetProductHidden"
     || message.action === "handbookOffscreenList"
@@ -408,6 +409,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return false;
       }
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.getShopifyProductDetails(message.productIds, optionalShop(message.shop)));
+    }
+    if (message.action === "shopifyAuditOffscreenFrontInventory") {
+      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listShopifyFrontInventory(optionalShop(message.shop)));
     }
     if (message.action === "shopifyAuditOffscreenHiddenProducts") {
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listHiddenShopifyProducts(optionalShop(message.shop)));

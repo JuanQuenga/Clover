@@ -3,7 +3,7 @@ import { makeFunctionReference } from "convex/server";
 import { action, mutation, query, type ActionCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { connectionFor, MAX_HIDDEN_PRODUCTS, MAX_SHOPIFY_STORES, removeConnection } from "./shopifyStore";
-import { auditRange, decryptToken, encryptToken, exchangeToken, fetchProductDetails, fetchSearchProducts, fetchYesterday, MAX_COMPARE_PRODUCTS, nonce, nonceHash, productSearchQuery, requiredEnv, shopDomain, storeAad, type Product, type ProductDetails, type SearchProduct } from "./shopifyHelpers";
+import { auditRange, decryptToken, encryptToken, exchangeToken, fetchFrontInventory, fetchProductDetails, fetchSearchProducts, fetchYesterday, MAX_COMPARE_PRODUCTS, nonce, nonceHash, productSearchQuery, requiredEnv, shopDomain, storeAad, type FrontInventory, type Product, type ProductDetails, type SearchProduct } from "./shopifyHelpers";
 
 const begin = makeFunctionReference<"mutation", { ownerTokenIdentifier: string; shop: string; state: string; browserNonceHash: string }, null>("shopifyStore:begin");
 const read = makeFunctionReference<"query", { ownerTokenIdentifier: string; shop?: string }, Doc<"shopifyStores"> | null>("shopifyStore:read");
@@ -108,6 +108,24 @@ export const productDetails = action({
     if (!args.productIds.length || args.productIds.length > MAX_COMPARE_PRODUCTS) throw new ConvexError(`Compare 1 to ${MAX_COMPARE_PRODUCTS} products.`);
     return withShopifyAccess(ctx, args.shop, async (shop, access) => ({ shop, products: await fetchProductDetails(shop, access, args.productIds) }));
   },
+});
+/** In-stock products shelved in the front of the store, found by the location code at the end of their SKU. */
+export const listFrontInventory = action({
+  args: { shop: v.optional(v.string()) },
+  returns: v.object({
+    shop: v.string(),
+    truncated: v.boolean(),
+    scannedProducts: v.number(),
+    items: v.array(v.object({
+      id: v.string(), variantId: v.string(), title: v.string(), status: v.string(), totalInventory: v.number(), url: v.string(),
+      imageUrl: v.union(v.string(), v.null()), price: v.union(v.string(), v.null()), currencyCode: v.union(v.string(), v.null()),
+      condition: v.union(v.string(), v.null()), sku: v.string(), locationCode: v.string(), updatedAt: v.string(),
+    })),
+  }),
+  handler: async (ctx, args): Promise<FrontInventory> => withShopifyAccess(ctx, args.shop, async (shop, access, owner) => {
+    const hidden = new Set(await ctx.runQuery(hiddenProductIds, { ownerTokenIdentifier: owner, shop }));
+    return fetchFrontInventory(shop, access, hidden);
+  }),
 });
 export const listHiddenProducts = query({
   args: { shop: v.optional(v.string()) }, returns: v.array(v.object({ id: v.string(), title: v.string() })),

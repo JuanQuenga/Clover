@@ -235,9 +235,9 @@ export function createShopifyAuditController({
     const message = rawMessage as ShopifyMessage;
     if (![
       "shopifyAuditStatus", "shopifyAuditConnect", "shopifyAuditDisconnect", "shopifyAuditOpenYesterday", "shopifyAuditListYesterday", "shopifyAuditSearchProducts",
-      "shopifyAuditProductDetails", "shopifyAuditHiddenProducts", "shopifyAuditSetProductHidden",
+      "shopifyAuditProductDetails", "shopifyAuditFrontInventory", "shopifyAuditHiddenProducts", "shopifyAuditSetProductHidden",
     ].includes(String(message.action))) return false;
-    if (!isTrustedExtensionPageSender(sender, extensionId, ["/options.html", "/newtab.html", "/shopify-compare.html", "/sidepanel.html"])) {
+    if (!isTrustedExtensionPageSender(sender, extensionId, ["/options.html", "/newtab.html", "/shopify-compare.html", "/shopify-floor.html", "/sidepanel.html"])) {
       sendResponse({ success: false, error: "unauthorized_extension_sender" });
       return true;
     }
@@ -299,6 +299,8 @@ export function createShopifyAuditController({
           }
           return forward("shopifyAuditOffscreenProductDetails", { productIds: ids, ...await storeFor(message) });
         }
+        case "shopifyAuditFrontInventory":
+          return forward("shopifyAuditOffscreenFrontInventory", await storeFor(message));
         case "shopifyAuditHiddenProducts":
           return forward("shopifyAuditOffscreenHiddenProducts", await storeFor(message));
         case "shopifyAuditSetProductHidden": {

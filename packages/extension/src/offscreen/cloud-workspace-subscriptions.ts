@@ -9,6 +9,7 @@ import { offscreenStorageCache } from "./offscreen-storage-cache";
 import { getMobileScannerExtensionIdentity } from "../domain/mobile-scanner-identity";
 import { EXTENSION_SCANNER_SIGNAL_URL } from "../domain/mobile-scanner-signal-url";
 import type { ShopifyProductDetails } from "../domain/shopify-audit";
+import type { FrontInventory } from "../domain/front-of-store";
 import { COMPUTER_REGISTRATION_INTERVAL_MS, registerComputer } from "../cloud-scanner/computer-registration";
 import { createComputerRegistrationHeartbeat } from "../cloud-scanner/computer-registration-heartbeat";
 
@@ -52,6 +53,9 @@ const shopifyProductDetailsReference = makeFunctionReference<
   "action", { productIds: string[]; shop?: string },
   { shop: string; products: ShopifyProductDetails[] }
 >("shopifyAudit:productDetails");
+const shopifyListFrontInventoryReference = makeFunctionReference<
+  "action", { shop?: string }, FrontInventory
+>("shopifyAudit:listFrontInventory");
 const shopifyListHiddenProductsReference = makeFunctionReference<
   "query", { shop?: string }, Array<{ id: string; title: string }>
 >("shopifyAudit:listHiddenProducts");
@@ -600,6 +604,11 @@ export class CloudWorkspaceSubscriptions {
   async getShopifyProductDetails(productIds: string[], shop?: string) {
     await this.requireSignedIn("Sign in to Clover before comparing Shopify products.");
     return this.client.action(shopifyProductDetailsReference, { productIds, ...forShop(shop) });
+  }
+
+  async listShopifyFrontInventory(shop?: string) {
+    await this.requireSignedIn("Sign in to Clover before loading the front of store.");
+    return this.client.action(shopifyListFrontInventoryReference, forShop(shop));
   }
 
   async listHiddenShopifyProducts(shop?: string) {

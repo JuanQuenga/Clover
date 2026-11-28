@@ -12,6 +12,8 @@ export type ShopifyAuditResult = {
 };
 
 export const MAX_COMPARE_PRODUCTS = 8;
+/** Located items one front-of-store scan returns at most; matches the server. */
+export const MAX_FRONT_ITEMS = 2000;
 
 export type ShopifyProductDetails = {
   id: string;

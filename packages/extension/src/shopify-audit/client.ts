@@ -1,6 +1,7 @@
-import { normalizeShopifyShopInput, validShopifyAdminProductUrl, MAX_COMPARE_PRODUCTS, SHOPIFY_ACTIVE_SHOP_KEY, type ShopifyAuditDays, type ShopifyAuditResult, type ShopifyProductDetails } from "../domain/shopify-audit";
+import { normalizeShopifyShopInput, validShopifyAdminProductUrl, MAX_COMPARE_PRODUCTS, MAX_FRONT_ITEMS, SHOPIFY_ACTIVE_SHOP_KEY, type ShopifyAuditDays, type ShopifyAuditResult, type ShopifyProductDetails } from "../domain/shopify-audit";
+import { parseFrontLocation, type FrontInventory, type FrontItem } from "../domain/front-of-store";
 
-export type { ShopifyProductDetails };
+export type { ShopifyProductDetails, FrontInventory, FrontItem };
 
 export type ShopifySearchProduct = {
   id: string;
@@ -109,6 +110,42 @@ export async function getShopifyProductDetails(productIds: string[], requestedSh
     return product as ShopifyProductDetails;
   });
   return { shop, products };
+}
+
+/** In-stock products shelved in the front of the store, by the location code ending their SKU. */
+export async function listShopifyFrontInventory(requestedShop?: string): Promise<FrontInventory> {
+  const value = await send("shopifyAuditFrontInventory", forShop(requestedShop));
+  if (!value || typeof value !== "object") throw new Error("Shopify returned an invalid floor inventory.");
+  const result = value as { shop?: unknown; items?: unknown; truncated?: unknown; scannedProducts?: unknown };
+  const shop = result.shop;
+  if (typeof shop !== "string" || normalizeShopifyShopInput(shop) !== shop || (requestedShop && shop !== requestedShop)
+    || typeof result.truncated !== "boolean" || typeof result.scannedProducts !== "number" || !Number.isInteger(result.scannedProducts)
+    || !Array.isArray(result.items) || result.items.length > MAX_FRONT_ITEMS) {
+    throw new Error("Shopify returned an invalid floor inventory.");
+  }
+  const items = result.items.map((value: unknown): FrontItem => {
+    const item = (value && typeof value === "object" ? value : {}) as Partial<FrontItem>;
+    if (typeof item.id !== "string" || !/^gid:\/\/shopify\/Product\/\d+$/.test(item.id)
+      || typeof item.variantId !== "string" || !item.variantId || item.variantId.length > 100
+      || typeof item.title !== "string" || typeof item.status !== "string"
+      || typeof item.totalInventory !== "number" || !Number.isInteger(item.totalInventory)
+      || typeof item.url !== "string" || !validShopifyAdminProductUrl(item.url, shop)
+      || (item.imageUrl !== null && (typeof item.imageUrl !== "string" || !validImageUrl(item.imageUrl)))
+      || !optionalAmount(item.price)
+      || (item.currencyCode !== null && (typeof item.currencyCode !== "string" || !/^[A-Z]{3}$/.test(item.currencyCode)))
+      || !optionalText(item.condition, 200)
+      || typeof item.sku !== "string" || item.sku.length > 255
+      || typeof item.locationCode !== "string" || parseFrontLocation(item.sku)?.code !== item.locationCode
+      || typeof item.updatedAt !== "string") {
+      throw new Error("Shopify returned an invalid floor item.");
+    }
+    return {
+      id: item.id, variantId: item.variantId, title: item.title, status: item.status, totalInventory: item.totalInventory, url: item.url,
+      imageUrl: item.imageUrl, price: item.price ?? null, currencyCode: item.currencyCode, condition: item.condition ?? null,
+      sku: item.sku, locationCode: item.locationCode, updatedAt: item.updatedAt,
+    };
+  });
+  return { shop, items, truncated: result.truncated, scannedProducts: result.scannedProducts };
 }
 
 export async function searchShopifyProducts(query: string, shop?: string): Promise<ShopifySearchResult> {

@@ -58,6 +58,7 @@ import type * as shopifyAudit from "../shopifyAudit.js";
 import type * as shopifyCompliance from "../shopifyCompliance.js";
 import type * as shopifyEmbeddedAuth from "../shopifyEmbeddedAuth.js";
 import type * as shopifyEmbeddedStore from "../shopifyEmbeddedStore.js";
+import type * as shopifyFrontLocation from "../shopifyFrontLocation.js";
 import type * as shopifyHelpers from "../shopifyHelpers.js";
 import type * as shopifyStore from "../shopifyStore.js";
 import type * as storeKit from "../storeKit.js";
@@ -122,6 +123,7 @@ declare const fullApi: ApiFromModules<{
   shopifyCompliance: typeof shopifyCompliance;
   shopifyEmbeddedAuth: typeof shopifyEmbeddedAuth;
   shopifyEmbeddedStore: typeof shopifyEmbeddedStore;
+  shopifyFrontLocation: typeof shopifyFrontLocation;
   shopifyHelpers: typeof shopifyHelpers;
   shopifyStore: typeof shopifyStore;
   storeKit: typeof storeKit;
