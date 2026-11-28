@@ -97,7 +97,7 @@ extension ScannerStore {
         await cloudWorkspace.clearDictationDraft(draftId: sessionId.uuidString.lowercased())
         sendCaptureResult(result, insertIntoCursor: true)
         dictationDraftStatus = cloudWorkspace.selectedComputer == nil
-            ? "Saved to Donut"
+            ? "Saved to Clover"
             : "Sent to \(cloudWorkspace.selectedComputer?.label ?? "computer")"
         statusText = cloudWorkspace.selectedComputer == nil
             ? "Dictation saved"

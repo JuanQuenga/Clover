@@ -11,14 +11,14 @@ const app = read("Volt/App/VoltApp.swift");
 const landing = read("Volt/Views/AuthenticationLandingView.swift");
 const project = read("Volt.xcodeproj/project.pbxproj");
 
-test("Donut and legacy sign-in links validate through the native URL parser", {
+test("Clover and legacy sign-in links validate through the native URL parser", {
   skip: process.platform !== "darwin" && "requires Swift on macOS",
 }, () => {
   const hosts = store.match(/static let signInHosts[^\n]+/)[0];
   const path = store.match(/static let signInPath[^\n]+/)[0];
   const methods = store.slice(store.indexOf("static func signInCode("), store.indexOf("private static func message("));
   const stringExtension = store.slice(store.indexOf("private extension String {"), store.indexOf("enum MobileSignInAPIError:"));
-  const directory = mkdtempSync(join(tmpdir(), "donut-sign-in-links-"));
+  const directory = mkdtempSync(join(tmpdir(), "clover-sign-in-links-"));
   try {
     const fixture = join(directory, "main.swift");
     writeFileSync(fixture, `
@@ -52,7 +52,7 @@ precondition(!QRSignInStore.isAppClipURL(URL(string: "https://donut.juanquenga.c
   }
 });
 
-test("the full app and App Clip associate both Donut and legacy domains", () => {
+test("the full app and App Clip associate both Clover and legacy domains", () => {
   for (const path of ["Volt/Volt.entitlements", "VoltClip/VoltClip.entitlements"]) {
     const source = read(path);
     for (const host of ["donut.juanquenga.com", "voltresale.app"]) {

@@ -157,15 +157,15 @@ jobs:
           fi
           notes="${RUNNER_TEMP}/release-notes.md"
           cat > "$notes" <<NOTES
-          Donut Chrome extension **${version}**, ${state}. This is the exact zip uploaded to the Chrome Web Store.
+          Clover Chrome extension **${version}**, ${state}. This is the exact zip uploaded to the Chrome Web Store.
 
           ## Load it for testing
-          The zip keeps the Web Store extension ID, so Donut sign-in works. Chrome can't run two copies with the same ID:
-          1. In \`chrome://extensions\`, remove the Web Store copy of Donut. Data stored only on that computer is cleared; account data comes back after signing in.
+          The zip keeps the Web Store extension ID, so Clover sign-in works. Chrome can't run two copies with the same ID:
+          1. In \`chrome://extensions\`, remove the Web Store copy of Clover. Data stored only on that computer is cleared; account data comes back after signing in.
           2. Unzip \`$(basename "$zip")\` into a folder you'll keep.
           3. Turn on **Developer mode**, click **Load unpacked**, and pick that folder.
 
-          An unpacked copy never updates itself. Once the Web Store approves this version, remove it and reinstall Donut from the Web Store.
+          An unpacked copy never updates itself. Once the Web Store approves this version, remove it and reinstall Clover from the Web Store.
 
           Built from ${GITHUB_SHA} by run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.
           NOTES
@@ -173,11 +173,11 @@ jobs:
             # A rerun for the same version: point the tag at this build and refresh the
             # title, notes, and zip so the release describes what was actually uploaded.
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-            gh release edit "$tag" --title "Donut extension ${version} (${state})" --notes-file "$notes"
+            gh release edit "$tag" --title "Clover extension ${version} (${state})" --notes-file "$notes"
             gh release upload "$tag" "$zip" --clobber
           else
             gh release create "$tag" "$zip" --prerelease --target "$GITHUB_SHA" \
-              --title "Donut extension ${version} (${state})" --notes-file "$notes"
+              --title "Clover extension ${version} (${state})" --notes-file "$notes"
           fi
 
       - name: Persist accepted version

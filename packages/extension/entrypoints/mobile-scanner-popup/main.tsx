@@ -6,6 +6,8 @@ import {
   getMobileScannerExtensionIdentity,
   saveMobileScannerSessionLabel,
 } from "../../src/domain/mobile-scanner-session";
+import { applyDocumentBrand } from "../../src/domain/extension-brand";
+import { useExtensionBrand } from "../../src/hooks/useExtensionBrand";
 import "./mobile-scanner-popup.css";
 
 type AppClipGrantState =
@@ -14,6 +16,10 @@ type AppClipGrantState =
   | { status: "error"; error: string; qrCodeUrl: null };
 
 function MobileScannerPopup() {
+  const { brand } = useExtensionBrand();
+  useEffect(() => {
+    applyDocumentBrand(brand, `${brand.name} Mobile Pairing`);
+  }, [brand]);
   const [state, setState] = useState<AppClipGrantState>({
     status: "loading",
     error: null,
@@ -117,11 +123,11 @@ function MobileScannerPopup() {
           <div className="popup-qr-frame">
             <img
               src={qrDataUrl}
-              alt="Open this workspace in the Donut App Clip"
+              alt="Open this workspace in the Clover App Clip"
               className="popup-qr-image"
             />
           </div>
-          <p>Scan with your iPhone to open this workspace in the Donut App Clip.</p>
+          <p>Scan with your iPhone to open this workspace in the Clover App Clip.</p>
         </div>
       ) : (
         <div className="popup-message">

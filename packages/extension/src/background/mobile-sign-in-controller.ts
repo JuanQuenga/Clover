@@ -1,4 +1,5 @@
 import { isTrustedExtensionPageSender, type ExtensionMessageSender } from "../access/sender-policy";
+import type { ResolvedExtensionBrand } from "../domain/extension-brand";
 
 // iPhone QR sign-in: the phone asks by email, every signed-in Chrome for that
 // account gets a notification, and only the computer the user clicks opens a
@@ -13,6 +14,7 @@ export type MobileSignInRequest = { requestId: string; expiresAt: number; mfaReq
 type ControllerOptions = {
   chromeApi: typeof chrome;
   sendOffscreenMessage: (message: unknown) => Promise<unknown>;
+  getBrand?: () => Pick<ResolvedExtensionBrand, "name" | "iconUrl">;
   log?: (...args: unknown[]) => void;
   now?: () => number;
 };
@@ -64,10 +66,16 @@ export function createMobileSignInController(options: ControllerOptions) {
     for (const request of requests) {
       // Shown once per request, so dismissing the notification sticks.
       if (shownSet.has(request.requestId)) continue;
+      const currentBrand = options.getBrand?.();
+      const brandName = currentBrand?.name || "Clover";
+      const notificationIcon =
+        currentBrand?.iconUrl && currentBrand.iconUrl.startsWith("data:image/png")
+          ? currentBrand.iconUrl
+          : chromeApi.runtime.getURL("/assets/icons/logo-128.png");
       await chromeApi.notifications.create(`${MOBILE_SIGN_IN_NOTIFICATION_PREFIX}${request.requestId}`, {
         type: "basic",
-        iconUrl: chromeApi.runtime.getURL("/assets/icons/logo-128.png"),
-        title: "Sign in to Donut on your iPhone?",
+        iconUrl: notificationIcon,
+        title: `Sign in to ${brandName} on your iPhone?`,
         message: request.mfaRequired
           ? "Your account uses two-step verification. Click for details."
           : "Your iPhone asked to sign in. Click to show a QR code to scan.",

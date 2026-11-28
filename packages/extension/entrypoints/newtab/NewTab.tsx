@@ -13,6 +13,8 @@ import { useShopifyAuditMode } from "../../src/shopify-audit/use-audit-mode";
 import { SHOPIFY_AUDIT_REVIEW_REQUEST_KEY, type ShopifyAuditReviewRequest } from "../../src/domain/shopify-audit";
 import { UpdateReadyButton } from "../../src/components/newtab/UpdateReadyButton";
 import { WhatsNewDialog, useWhatsNew } from "../../src/components/newtab/WhatsNewDialog";
+import { applyDocumentBrand } from "../../src/domain/extension-brand";
+import { useExtensionBrand } from "../../src/hooks/useExtensionBrand";
 import {
   NEW_TAB_SEARCH_PROVIDERS,
   parseSearchPrefix,
@@ -37,6 +39,7 @@ export default function NewTab() {
     }).catch(() => undefined);
   }, []);
   const whatsNew = useWhatsNew();
+  const { brand } = useExtensionBrand();
 
   // Randomize the aurora blobs' starting offset + animation phase on every
   // new-tab load so the bg looks fresh each time.
@@ -54,8 +57,8 @@ export default function NewTab() {
   }, []);
 
   useEffect(() => {
-    document.title = "Donut";
-  }, []);
+    applyDocumentBrand(brand, brand.name);
+  }, [brand]);
 
   // Height that reaches the bottom of the viewport, used when Shopify results
   // expand the panel. offsetTop ignores the panel's entrance transform.
@@ -129,7 +132,7 @@ export default function NewTab() {
     try {
       const connection = await getShopifyAuditConnection();
       if (!connection) {
-        setAuditNotice("Connect your Shopify store in Donut settings first.");
+        setAuditNotice("Connect your Shopify store in Clover settings first.");
         await chrome.tabs.create({ url: chrome.runtime.getURL("/options.html#shopify-audit"), active: true });
         return;
       }
@@ -166,11 +169,11 @@ export default function NewTab() {
         <header className="newtab-header">
           <div className="newtab-header-brand">
             <img
-              src="/assets/icons/logo.png"
+              src={brand.iconUrl}
               alt=""
               className="newtab-header-logo"
             />
-            <h1 className="newtab-header-title">Donut</h1>
+            <h1 className="newtab-header-title">{brand.name}</h1>
           </div>
           <div className="newtab-header-actions">
             <UpdateReadyButton />
@@ -224,8 +227,8 @@ export default function NewTab() {
               onClick={() =>
                 void chrome.runtime.sendMessage({ action: "openMobileCapturePopup" })
               }
-              aria-label="Open Donut App Clip QR code"
-              data-tooltip="Connect Donut App Clip"
+              aria-label="Open Clover App Clip QR code"
+              data-tooltip="Connect Clover App Clip"
             >
               <AppClipQrIcon />
             </button>
@@ -233,7 +236,7 @@ export default function NewTab() {
               type="button"
               className="newtab-settings-button"
               onClick={() => void chrome.runtime.sendMessage({ action: "open-settings" })}
-              aria-label="Open Donut settings"
+              aria-label="Open Clover settings"
               data-tooltip="Settings"
             >
               <Settings />
@@ -271,11 +274,17 @@ export default function NewTab() {
         <footer className="newtab-footer">
           <button className="newtab-whats-new-link" onClick={whatsNew.show} type="button">
             {whatsNew.unread && <span className="newtab-whats-new-unread" aria-label="Unread" />}
-            What’s new in Donut
+            What’s new in {brand.name}
           </button>
         </footer>
       </div>
-      {whatsNew.open && <WhatsNewDialog onClose={whatsNew.close} version={whatsNew.version} />}
+      {whatsNew.open && (
+        <WhatsNewDialog
+          brandName={brand.name}
+          onClose={whatsNew.close}
+          version={whatsNew.version}
+        />
+      )}
     </div>
   );
 }

@@ -29,9 +29,9 @@ type Workflow = {
 
 const workflows: Workflow[] = [
   {
-    title: "Donut new tab",
+    title: "Clover new tab",
     description:
-      "Start resale work from the Donut dashboard with provider search, saved links, and recently closed tabs.",
+      "Start resale work from the Clover dashboard with provider search, saved links, and recently closed tabs.",
     icon: LayoutDashboard,
   },
   {
@@ -49,7 +49,7 @@ const workflows: Workflow[] = [
   {
     title: "eBay sold-listing warning",
     description:
-      "Donut shows a small warning on active or completed eBay result pages so pricing work uses sold listings instead of asking prices.",
+      "Clover shows a small warning on active or completed eBay result pages so pricing work uses sold listings instead of asking prices.",
     icon: AlertTriangle,
     accent: "warning",
   },
@@ -63,11 +63,11 @@ function Install() {
           <div className="flex items-center gap-3">
             <img
               src="/brand/donut.svg"
-              alt="Donut"
+              alt="Clover"
               className="h-10 w-10"
             />
             <div>
-              <p className="text-sm font-semibold leading-5">Donut</p>
+              <p className="text-sm font-semibold leading-5">Clover</p>
               <p className="text-xs text-slate-500">Chrome workflow + iPhone scanner</p>
             </div>
           </div>
@@ -87,7 +87,7 @@ function Install() {
                 Ready to use
               </p>
               <h1 className="max-w-2xl text-3xl font-semibold tracking-tight text-slate-950 md:text-4xl">
-                Set up the browser side of Donut.
+                Set up the browser side of Clover.
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">
                 Pin the extension, keep the dashboard, and open the side panel when you want to pair the iPhone scanner for barcode, OCR, dictation, and photo capture.
@@ -103,12 +103,12 @@ function Install() {
           <div className="grid gap-3">
             <SetupStep
               icon={Pin}
-              title="Pin Donut"
-              body="Click Chrome's extensions button, find Donut, then pin it so the toolbar action is always visible."
+              title="Pin Clover"
+              body="Click Chrome's extensions button, find Clover, then pin it so the toolbar action is always visible."
             />
             <SetupStep
               icon={LayoutDashboard}
-              title="Keep the Donut new tab"
+              title="Keep the Clover new tab"
               body='If Chrome asks about the new tab page, choose "Keep it" to keep the dashboard enabled.'
             />
             <SetupStep
@@ -124,7 +124,7 @@ function Install() {
               className="inline-flex items-center gap-2 rounded-[0.85rem] border border-slate-950 bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
             >
               <LayoutDashboard className="h-4 w-4 text-emerald-300" />
-              Continue to Donut
+              Continue to Clover
               <ExternalLink className="h-3.5 w-3.5 text-slate-300" />
             </a>
             <a
@@ -156,7 +156,7 @@ function Install() {
               <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
                 <div className="flex items-center gap-2 text-xs font-semibold">
                   <img src="/brand/donut.svg" alt="" className="h-5 w-5" />
-                  Donut
+                  Clover
                 </div>
                 <LayoutDashboard className="h-4 w-4 text-slate-500" />
               </div>
@@ -218,7 +218,7 @@ function Install() {
         <UtilityCard
           icon={Settings}
           title="Local settings"
-          body="Tune providers, new-tab behavior, scanner settings, and Donut links from the options page."
+          body="Tune providers, new-tab behavior, scanner settings, and Clover links from the options page."
         />
       </section>
     </main>

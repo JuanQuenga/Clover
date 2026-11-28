@@ -94,7 +94,7 @@ test("status stores a per-shop encrypted installation and search uses only its s
   expect((await t.fetch(statusPath, adminRequest(first, {}, "https://evil.test"))).status).toBe(403);
 });
 
-test("embedded admin CORS accepts Donut and existing origins while rejecting lookalike domains", async () => {
+test("embedded admin CORS accepts Clover and existing origins while rejecting lookalike domains", async () => {
   const fetched = mockShopify();
   const t = convexTest(schema, modules);
   const path = "/api/shopify/admin/status";

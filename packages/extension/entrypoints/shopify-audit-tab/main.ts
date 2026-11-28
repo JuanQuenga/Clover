@@ -1,4 +1,16 @@
+import {
+  applyDocumentBrand,
+  EXTENSION_BRAND_STORAGE_KEY,
+  resolveExtensionBrand,
+} from "../../src/domain/extension-brand";
 import { isShopifyAdminProductUrl } from "../../src/domain/shopify-audit";
+
+void chrome.storage?.local?.get?.(EXTENSION_BRAND_STORAGE_KEY)
+  .then((stored) => {
+    const brand = resolveExtensionBrand(stored?.[EXTENSION_BRAND_STORAGE_KEY]);
+    applyDocumentBrand(brand);
+  })
+  .catch(() => undefined);
 
 // Stands in for a queued audit product so background tabs stay cheap; the real
 // Shopify admin page loads only once the tab is actually viewed.
@@ -18,5 +30,5 @@ if (isShopifyAdminProductUrl(target)) {
 } else {
   if (heading) heading.textContent = "This audit link is invalid.";
   const status = document.getElementById("status");
-  if (status) status.textContent = "Start the audit again from the Donut new tab.";
+  if (status) status.textContent = "Start the audit again from the Clover new tab.";
 }

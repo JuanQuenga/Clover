@@ -1,12 +1,12 @@
-# Donut
+# Clover
 
 Tools for buying and listing electronics, built around the reseller's browser workflow.
 
-Donut combines market search, offer calculation, and listing helpers in a Chrome extension. Its companion iPhone app captures barcodes, text, and photos, with account-based sync to the browser.
+Clover combines market search, offer calculation, and listing helpers in a Chrome extension. Its companion iPhone app captures barcodes, text, and photos, with account-based sync to the browser.
 
 [Website](https://donut.juanquenga.com) · [Chrome Web Store](https://chromewebstore.google.com/detail/volt/bmgghhmlflbhlnomgnoodpidekpaaifk) · [iPhone app](https://apps.apple.com/us/app/volt-scanner/id6771770148) · [Contribute](CONTRIBUTING.md)
 
-![Donut website and Chrome extension preview](docs/images/volt-portfolio.png)
+![Clover website and Chrome extension preview](docs/images/volt-portfolio.png)
 
 ## What you can do
 
@@ -16,7 +16,7 @@ Donut combines market search, offer calculation, and listing helpers in a Chrome
 - Sync captures to your account workspace and insert text into a selected Chrome computer.
 - Open tabs, bookmarks, history, and tools from a keyboard-driven command menu.
 
-Donut is free and actively developed. Every signed-in account gets every feature, including scanning, capture sync, and the cloud workspace, with a rolling three-day capture history. The App Clip offers temporary capture through a workspace guest grant from signed-in Chrome. See [authentication and access](docs/authentication.md) for how accounts and access work.
+Clover is free and actively developed. Every signed-in account gets every feature, including scanning, capture sync, and the cloud workspace, with a rolling three-day capture history. The App Clip offers temporary capture through a workspace guest grant from signed-in Chrome. See [authentication and access](docs/authentication.md) for how accounts and access work.
 
 ## Start contributing
 
@@ -30,7 +30,7 @@ pnpm --filter @volt/scanner-protocol test
 
 That test suite needs no service credentials. See the [contributor guide](CONTRIBUTING.md) to choose a package, configure your own development services, and run the relevant checks. Do not use the maintainer's deployment for development.
 
-Start with an [open issue](https://github.com/JuanQuenga/Donut/issues), or report a reproducible bug. Documentation corrections and regression tests are welcome. Discuss larger changes in an issue before implementing them.
+Start with an [open issue](https://github.com/JuanQuenga/Clover/issues), or report a reproducible bug. Documentation corrections and regression tests are welcome. Discuss larger changes in an issue before implementing them.
 
 ## Repository map
 

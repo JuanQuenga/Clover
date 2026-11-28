@@ -1,8 +1,8 @@
 {
   "id": "/dashboard",
-  "name": "Donut",
-  "short_name": "Donut",
-  "description": "Your Donut captures, product research, and connected tools.",
+  "name": "Clover",
+  "short_name": "Clover",
+  "description": "Your Clover captures, product research, and connected tools.",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",

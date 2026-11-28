@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckCircle2, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
 import QRCode from "qrcode";
+import { applyDocumentBrand } from "../../src/domain/extension-brand";
+import { useExtensionBrand } from "../../src/hooks/useExtensionBrand";
 import "./mobile-sign-in-popup.css";
 
 type PopupState =
@@ -27,6 +29,10 @@ function formatRemaining(ms: number) {
 }
 
 function MobileSignInPopup() {
+  const { brand } = useExtensionBrand();
+  useEffect(() => {
+    applyDocumentBrand(brand, `Sign in to ${brand.name} on iPhone`);
+  }, [brand]);
   const [state, setState] = useState<PopupState>({ status: "loading" });
   const [now, setNow] = useState(Date.now());
   const [dismissing, setDismissing] = useState(false);
@@ -108,9 +114,9 @@ function MobileSignInPopup() {
         <div className="popup-qr-stack">
           <h1 className="sign-in-title">Scan with your iPhone</h1>
           <div className="popup-qr-frame">
-            <img src={state.qrDataUrl} alt="QR code that signs in the Donut iPhone app" className="popup-qr-image" />
+            <img src={state.qrDataUrl} alt="QR code that signs in the Clover iPhone app" className="popup-qr-image" />
           </div>
-          <p>Scan this with the Donut app on the iPhone that asked to sign in. It only works on that iPhone.</p>
+          <p>Scan this with the Clover app on the iPhone that asked to sign in. It only works on that iPhone.</p>
           <span className="sign-in-expiry">Expires in {formatRemaining(state.expiresAt - now)}</span>
           <button className="sign-in-dismiss" onClick={() => void dismiss()} disabled={dismissing}>
             I didn't ask for this

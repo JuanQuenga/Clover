@@ -61,9 +61,9 @@ export default defineConfig({
         run_at: "document_start",
       },
     ],
-    name: "Donut",
+    name: "Clover",
     description:
-      "Donut brings resale research, mobile scanner pairing, and browser tools into one workspace.",
+      "Clover brings resale research, mobile scanner pairing, and browser tools into one workspace.",
     permissions: [
       ...(process.env.WXT_GOOGLE_CHROME_EXTENSION_CLIENT_ID ? ["identity", "identity.email"] : []),
       "storage",
@@ -101,7 +101,7 @@ export default defineConfig({
       128: "assets/icons/logo-128.png",
     },
     action: {
-      default_title: "Donut",
+      default_title: "Clover",
       default_icon: {
         16: "assets/icons/logo-16.png",
         32: "assets/icons/logo-32.png",
@@ -123,7 +123,7 @@ export default defineConfig({
         matches: ["<all_urls>"],
       },
       {
-        resources: ["assets/icons/*"],
+        resources: ["assets/icons/*", "assets/icons/presets/*"],
         matches: ["<all_urls>"],
       },
       {
@@ -137,7 +137,7 @@ export default defineConfig({
           default: "Ctrl+Shift+O",
           mac: "Command+Shift+O",
         },
-        description: "Open Donut Web Extension Options",
+        description: "Open Clover Web Extension Options",
       },
       "reopen-last-tab": {
         suggested_key: {

@@ -60,7 +60,15 @@ export function useWhatsNew() {
 }
 
 /** Non-modal card pinned to the bottom-right corner; the page stays usable behind it. */
-export function WhatsNewDialog({ version, onClose }: { version: string; onClose: () => void }) {
+export function WhatsNewDialog({
+  version,
+  onClose,
+  brandName = "Clover",
+}: {
+  version: string;
+  onClose: () => void;
+  brandName?: string;
+}) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[cmdk-root]")) return;
@@ -82,7 +90,7 @@ export function WhatsNewDialog({ version, onClose }: { version: string; onClose:
       <span className="newtab-whats-new-icon"><Sparkles aria-hidden="true" size={16} /></span>
       <div>
         <h2 id="whats-new-title">What’s new</h2>
-        <p>Donut {version}</p>
+        <p>{brandName} {version}</p>
       </div>
       <button aria-label="Close what’s new" className="newtab-whats-new-close" onClick={onClose} type="button"><X size={16} /></button>
     </header>

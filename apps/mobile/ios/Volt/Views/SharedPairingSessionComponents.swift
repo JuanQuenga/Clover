@@ -13,7 +13,7 @@ struct PairingSessionSetupContent: View {
             VStack(spacing: 10) {
                 PairingSessionSetupStep(
                     systemImage: "desktopcomputer",
-                    title: "Open Donut on your computer",
+                    title: "Open Clover on your computer",
                     detail: "Use the Chrome extension side panel, or enter the URL below."
                 )
                 PairingSessionSetupStep(

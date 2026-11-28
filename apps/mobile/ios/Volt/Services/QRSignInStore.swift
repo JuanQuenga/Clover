@@ -53,7 +53,7 @@ final class QRSignInStore {
 
     func requestSignIn() async {
         guard let normalized = Self.normalizedEmail(email), phase != .requesting else {
-            errorMessage = "Enter the email you use for Donut."
+            errorMessage = "Enter the email you use for Clover."
             return
         }
         email = normalized
@@ -78,15 +78,15 @@ final class QRSignInStore {
     func handleScannedValue(_ value: String, clerk: Clerk) async -> Bool {
         guard case .waitingForScan = phase else { return false }
         guard let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            scanHint = "That isn't a Donut sign-in QR code."
+            scanHint = "That isn't a Clover sign-in QR code."
             return false
         }
         if Self.isAppClipURL(url) {
-            scanHint = "That's the App Clip QR. Click the Donut notification in Chrome to show the sign-in QR."
+            scanHint = "That's the App Clip QR. Click the Clover notification in Chrome to show the sign-in QR."
             return false
         }
         guard let code = Self.signInCode(from: url) else {
-            scanHint = "That isn't a Donut sign-in QR code."
+            scanHint = "That isn't a Clover sign-in QR code."
             return false
         }
         await redeem(code: code, clerk: clerk)
@@ -177,13 +177,13 @@ final class QRSignInStore {
         case MobileSignInAPIError.rejected(429, _):
             return "Too many sign-in requests. Wait a few minutes and try again."
         case MobileSignInAPIError.rejected(_, .some("invalid_email")):
-            return "Enter the email you use for Donut."
+            return "Enter the email you use for Clover."
         case MobileSignInAPIError.rejected(_, .some("request_expired")):
             return "That request expired or was declined in Chrome. Send a new one."
         case MobileSignInAPIError.rejected(_, .some("account_not_allowed")):
             return "This account can't use QR sign-in. Use Sign in instead."
         case is URLError:
-            return "Couldn't reach Donut. Check your connection and try again."
+            return "Couldn't reach Clover. Check your connection and try again."
         default:
             return "QR sign-in didn't work. Try again, or use Sign in instead."
         }

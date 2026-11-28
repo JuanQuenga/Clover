@@ -17,19 +17,19 @@
                         <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
                         <subviews>
-                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="VoltLogo" translatesAutoresizingMaskIntoConstraints="NO" id="Donut-LaunchLogo">
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="VoltLogo" translatesAutoresizingMaskIntoConstraints="NO" id="Clover-LaunchLogo">
                                 <rect key="frame" x="154.5" y="384" width="84" height="84"/>
                                 <constraints>
-                                    <constraint firstAttribute="width" constant="84" id="Donut-LogoWidth"/>
-                                    <constraint firstAttribute="height" constant="84" id="Donut-LogoHeight"/>
+                                    <constraint firstAttribute="width" constant="84" id="Clover-LogoWidth"/>
+                                    <constraint firstAttribute="height" constant="84" id="Clover-LogoHeight"/>
                                 </constraints>
                             </imageView>
                         </subviews>
                         <viewLayoutGuide key="safeArea" id="Rmq-lb-GrQ"/>
                         <color key="backgroundColor" systemColor="systemBackgroundColor"/>
                         <constraints>
-                            <constraint firstItem="Donut-LaunchLogo" firstAttribute="centerX" secondItem="VOLT-ContainerView" secondAttribute="centerX" id="Donut-LogoCenterX"/>
-                            <constraint firstItem="Donut-LaunchLogo" firstAttribute="centerY" secondItem="VOLT-ContainerView" secondAttribute="centerY" id="Donut-LogoCenterY"/>
+                            <constraint firstItem="Clover-LaunchLogo" firstAttribute="centerX" secondItem="VOLT-ContainerView" secondAttribute="centerX" id="Clover-LogoCenterX"/>
+                            <constraint firstItem="Clover-LaunchLogo" firstAttribute="centerY" secondItem="VOLT-ContainerView" secondAttribute="centerY" id="Clover-LogoCenterY"/>
                         </constraints>
                     </view>
                 </viewController>

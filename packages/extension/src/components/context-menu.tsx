@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { OpenModeSwitch, opensInNewTab, useOpenMode, type OpenMode } from "./open-mode-switch";
+import { useExtensionBrand } from "../hooks/useExtensionBrand";
 
 export type MenuAction = {
   id: string;
@@ -133,6 +134,7 @@ export function ContextMenu({ actions, selectionActionCount, quickActions, lastS
     dismiss();
     closeMenu();
   };
+  const { brand } = useExtensionBrand();
 
   return (
     <div
@@ -150,11 +152,11 @@ export function ContextMenu({ actions, selectionActionCount, quickActions, lastS
       >
         <div className="hdr">
           <span className="brand">
-            <img alt="" className="brand-mark" src={chrome.runtime.getURL("/assets/icons/logo-hd.svg")} />
-            Donut
+            <img alt="" className="brand-mark" src={brand.iconUrl} />
+            {brand.name}
           </span>
           <button
-            aria-label="Dismiss Donut menu until this page reloads"
+            aria-label={`Dismiss ${brand.name} menu until this page reloads`}
             className="dismiss-btn"
             onClick={onDismiss}
             title="Use the browser menu until this page reloads"

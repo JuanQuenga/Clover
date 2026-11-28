@@ -6,6 +6,7 @@
 import { defineBackground } from "wxt/utils/define-background";
 import { createActiveTabTracker } from "../src/background/active-tab-tracker";
 import { createAccessController } from "../src/background/access-controller";
+import { createExtensionBrandController } from "../src/background/brand-controller";
 import { createCloudCursorDeliveryController } from "../src/background/cloud-cursor-delivery-controller";
 import { createCloudLiveDictationController } from "../src/background/cloud-live-dictation-controller";
 import { createCloudWorkspaceController } from "../src/background/cloud-workspace-controller";
@@ -170,9 +171,15 @@ export default defineBackground({
       },
       log,
     });
+    const brand = createExtensionBrandController({
+      chromeApi: chrome,
+      log,
+    });
+    brand.start();
     const mobileSignIn = createMobileSignInController({
       chromeApi: chrome,
       sendOffscreenMessage: scannerOffscreen.sendScannerOffscreenMessage,
+      getBrand: brand.getBrand,
       log,
     });
     const cloudWorkspace = createCloudWorkspaceController({
@@ -390,6 +397,7 @@ export default defineBackground({
         });
 
         disableActionClickSidepanel();
+        void brand.sync();
 
         if (details.reason === "install") {
           log("First installation detected, opening Volt new tab");
@@ -414,6 +422,7 @@ export default defineBackground({
 
       chrome.runtime.onStartup?.addListener(() => {
         log("onStartup");
+        void brand.sync();
         chrome.storage.local.get({ debugLogs: true }, (cfg) => {
           DEBUG = !!cfg.debugLogs;
           log("Debug flag loaded", DEBUG);

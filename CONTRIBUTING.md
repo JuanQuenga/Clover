@@ -1,10 +1,10 @@
-# Contributing to Donut
+# Contributing to Clover
 
 Use the [environment glossary](docs/environment-glossary.md) when describing local builds, previews, Clerk and Convex deployments, and account workspaces.
 
 ## Choose a change
 
-Search [issues](https://github.com/JuanQuenga/Donut/issues) and pull requests before opening something new. Starter tasks include a [local Markdown link checker](https://github.com/JuanQuenga/Donut/issues/21) and an [extension environment example](https://github.com/JuanQuenga/Donut/issues/22). Check that an issue is still open, then comment to coordinate work. Discuss new product behavior or architecture changes before implementing them.
+Search [issues](https://github.com/JuanQuenga/Clover/issues) and pull requests before opening something new. Starter tasks include a [local Markdown link checker](https://github.com/JuanQuenga/Clover/issues/21) and an [extension environment example](https://github.com/JuanQuenga/Clover/issues/22). Check that an issue is still open, then comment to coordinate work. Discuss new product behavior or architecture changes before implementing them.
 
 Keep each pull request focused on one change. Do not commit credentials, signing keys, generated builds, captured customer data, or local machine configuration. Report vulnerabilities through the [security policy](SECURITY.md), not a public issue.
 

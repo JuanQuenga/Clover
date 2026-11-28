@@ -68,21 +68,21 @@ reject it otherwise.
 
 ## GitHub Actions
 
-The repository is `JuanQuenga/Donut`. `main` accepts direct pushes; there is no
+The repository is `JuanQuenga/Clover`. `main` accepts direct pushes; there is no
 pull-request requirement.
 
 The **Publish Chrome Extension** workflow is manual, serialized, and always
 releases the current `main` branch. Run it from the Actions tab or with:
 
 ```sh
-gh workflow run "Publish Chrome Extension" -R JuanQuenga/Donut --ref main
+gh workflow run "Publish Chrome Extension" -R JuanQuenga/Clover --ref main
 ```
 
 Set the `dry_run` input to `true` to check the Google and Chrome Web Store
 credentials without building, uploading, or submitting anything:
 
 ```sh
-gh workflow run "Publish Chrome Extension" -R JuanQuenga/Donut --ref main -f dry_run=true
+gh workflow run "Publish Chrome Extension" -R JuanQuenga/Clover --ref main -f dry_run=true
 ```
 
 Configure these GitHub repository variables:
@@ -94,7 +94,7 @@ Configure these GitHub repository variables:
 - `WXT_CLERK_PUBLISHABLE_KEY` (the production `pk_live_...` key)
 - `WXT_EXTENSION_PUBLIC_KEY` (the manifest public key that resolves to `CWS_EXTENSION_ID`)
 
-Configure Google Workload Identity Federation for the `JuanQuenga/Donut`
+Configure Google Workload Identity Federation for the `JuanQuenga/Clover`
 repository (provider `volt-github-actions` in pool `github-actions`, project
 `paymore-extension`) and grant that identity `roles/iam.workloadIdentityUser` on the
 service account. The workflow uses GitHub OIDC to mint a short-lived Chrome Web

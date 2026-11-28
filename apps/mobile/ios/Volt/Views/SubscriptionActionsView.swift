@@ -40,7 +40,7 @@ struct SubscriptionActionsView: View {
                 Text("App Store")
             } footer: {
                 if subscriptionStatus == .active {
-                    Text("Donut is free now, so you can cancel your old subscription.")
+                    Text("Clover is free now, so you can cancel your old subscription.")
                 }
             }
         }

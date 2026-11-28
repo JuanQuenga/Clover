@@ -1,43 +1,17 @@
 {
   "fill" : {
-    "automatic-gradient" : "display-p3:0.00000,0.00000,0.00000,1.00000"
+    "automatic-gradient" : "srgb:0.20392,0.78039,0.34902,1.00000"
   },
   "groups" : [
     {
       "layers" : [
         {
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "sprinkles.svg",
-          "name" : "Sprinkles",
-          "position" : {
-            "scale" : 1.12,
-            "translation-in-points" : [
-              13,
-              13.533133377546164
-            ]
-          }
-        },
-        {
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "frosting.svg",
-          "name" : "Frosting",
-          "position" : {
-            "scale" : 1.12,
-            "translation-in-points" : [
-              0,
-              0
-            ]
-          }
-        },
-        {
           "glass" : true,
           "hidden" : false,
-          "image-name" : "dough.svg",
-          "name" : "Dough",
+          "image-name" : "clover.svg",
+          "name" : "Clover",
           "position" : {
-            "scale" : 1.12,
+            "scale" : 0.87,
             "translation-in-points" : [
               0,
               0
@@ -45,7 +19,7 @@
           }
         }
       ],
-      "name" : "Donut",
+      "name" : "Clover",
       "shadow" : {
         "kind" : "neutral",
         "opacity" : 0.16

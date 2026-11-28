@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Donut</string>
+	<string>Clover</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,13 +23,13 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Donut Clip uses the camera to scan pairing QR codes, scan barcodes, and capture text or photos.</string>
+	<string>Clover Clip uses the camera to scan pairing QR codes, scan barcodes, and capture text or photos.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Donut Clip uses the microphone to turn spoken notes into text in the active scan session.</string>
+	<string>Clover Clip uses the microphone to turn spoken notes into text in the active scan session.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Donut Clip can import photos you choose for upload to your workspace.</string>
+	<string>Clover Clip can import photos you choose for upload to your workspace.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Donut Clip uses speech recognition to transcribe audio into the active scan session.</string>
+	<string>Clover Clip uses speech recognition to transcribe audio into the active scan session.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>

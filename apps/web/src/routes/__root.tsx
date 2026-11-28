@@ -14,9 +14,9 @@ export const Route = createRootRoute({
       {
         name: "description",
         content:
-          "Donut combines a Chrome resale workflow with an iPhone scanner for fast research, capture, pricing, and listing prep.",
+          "Clover combines a Chrome resale workflow with an iPhone scanner for fast research, capture, pricing, and listing prep.",
       },
-      { title: "Donut - Chrome resale workflow with iPhone scanning" },
+      { title: "Clover - Chrome resale workflow with iPhone scanning" },
     ],
     links: [
       { rel: "manifest", href: "/manifest.webmanifest" },

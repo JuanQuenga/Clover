@@ -84,8 +84,9 @@ test("next cleanup is scheduled for the next local midnight after noon", () => {
 });
 
 test("current and historical branded photo download paths are accepted", () => {
+  assert.equal(isVoltPhotoDownloadFilename("Clover Photos/photo.jpg"), true);
+  assert.equal(isVoltPhotoDownloadFilename("Clover Photos-old/photo.jpg"), false);
   assert.equal(isVoltPhotoDownloadFilename("Donut Photos/photo.jpg"), true);
-  assert.equal(isVoltPhotoDownloadFilename("Donut Photos-old/photo.jpg"), false);
   assert.equal(
     isVoltPhotoDownloadFilename("Volt Photos/session/batch/photo.jpg"),
     true,
@@ -111,7 +112,7 @@ test("cleanup alarm runs daily", () => {
   );
 });
 
-test("recording a Donut photo download stores a 24 hour delete time", async () => {
+test("recording a Clover photo download stores a 24 hour delete time", async () => {
   const { chromeApi, storage } = createChromeStub();
   const cleanup = createMobilePhotoDownloadCleanup({
     chromeApi,
@@ -121,7 +122,7 @@ test("recording a Donut photo download stores a 24 hour delete time", async () =
 
   const receipt = await cleanup.recordMobilePhotoDownload({
     downloadId: 42,
-    filename: "Donut Photos/session/batch/photo.jpg",
+    filename: "Clover Photos/session/batch/photo.jpg",
     downloadedAt,
   });
 
@@ -129,7 +130,7 @@ test("recording a Donut photo download stores a 24 hour delete time", async () =
   assert.deepEqual(storage[MOBILE_PHOTO_DOWNLOADS_STORAGE_KEY], [
     {
       downloadId: 42,
-      filename: "Donut Photos/session/batch/photo.jpg",
+      filename: "Clover Photos/session/batch/photo.jpg",
       downloadedAt,
       deleteAfter: downloadedAt + DEFAULT_RETENTION_MS,
     },

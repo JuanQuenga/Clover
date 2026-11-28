@@ -48,7 +48,7 @@ test("unified Mobile Scanner can drag the selected photo batch", () => {
   assert.equal(payload.mime, "application/x-volt-mobile-photos-v2");
   assert.equal(
     buildMobilePhotoDownloadFilename(photo),
-    "Donut Photos/photo-1-donut-photo-photo-1.jpg",
+    "Clover Photos/photo-1-clover-photo-photo-1.jpg",
   );
 });
 

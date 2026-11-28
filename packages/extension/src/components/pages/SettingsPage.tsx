@@ -9,16 +9,21 @@ import {
   MousePointerClick,
   Images,
   BadgeAlert,
+  Palette,
 } from "lucide-react";
 import { BookmarkFoldersSettings } from "@/src/components/settings/BookmarkFoldersSettings";
+import { BrandingSettings } from "@/src/components/settings/BrandingSettings";
 import { CsvCacheSettings } from "@/src/components/settings/CsvCacheSettings";
 import { FeatureTogglesSettings } from "@/src/components/settings/FeatureTogglesSettings";
 import { SelectionActionsSettings } from "@/src/components/settings/SelectionActionsSettings";
 import { ShopifyAuditSettings } from "@/src/components/settings/ShopifyAuditSettings";
 import { TopOffersSettings } from "@/src/components/settings/TopOffersSettings";
+import { applyDocumentBrand } from "@/src/domain/extension-brand";
+import { useExtensionBrand } from "@/src/hooks/useExtensionBrand";
 import { useExtensionSettings } from "@/src/hooks/useExtensionSettings";
 
 const NAV_ITEMS = [
+  { href: "#branding", icon: Palette, label: "Icon & Name" },
   { href: "#bookmarks", icon: Bookmark, label: "Bookmarks" },
   { href: "#ebay", icon: BadgeAlert, label: "Sold Listing Warning" },
   { href: "#upc", icon: Barcode, label: "UPC Highlighter" },
@@ -33,7 +38,18 @@ const NAV_ITEMS = [
 export default function SettingsPage() {
   const { settings, isSaved, saveSettings, resetSettings } =
     useExtensionSettings();
+  const {
+    brand,
+    settings: brandSettings,
+    isSaved: isBrandSaved,
+    saveBrand,
+    resetBrand,
+  } = useExtensionBrand();
   const [version, setVersion] = useState<string>("");
+
+  useEffect(() => {
+    applyDocumentBrand(brand, `${brand.name} Settings`);
+  }, [brand]);
 
   useEffect(() => {
     setVersion(chrome.runtime.getManifest().version);
@@ -64,31 +80,31 @@ export default function SettingsPage() {
         <div className="flex h-16 items-center px-6">
           <div className="flex items-center gap-3">
             <img
-              src="/assets/icons/logo-hd.svg"
-              alt="Donut"
-              className="w-10 h-10"
+              src={brand.iconUrl}
+              alt={brand.name}
+              className="w-10 h-10 object-contain"
             />
             <div>
-              <h1 className="text-lg font-bold">Donut Settings</h1>
+              <h1 className="text-lg font-bold">{brand.name} Settings</h1>
               {version && (
                 <p className="text-xs text-muted-foreground">
                   Version {version}
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                Sign in from the Donut side panel to sync settings across computers.
+                Sign in from the {brand.name} side panel to sync settings across computers.
               </p>
             </div>
           </div>
           <div className="ml-auto flex items-center gap-3">
-            {isSaved && (
+            {(isSaved || isBrandSaved) && (
               <div className="flex items-center gap-2 px-3 py-1.5 text-green-700 bg-green-50 rounded-lg">
                 <Check className="w-4 h-4" />
                 <span className="text-sm font-medium">Saved on this device</span>
               </div>
             )}
             <button
-              onClick={() => void resetSettings()}
+              onClick={() => void Promise.all([resetSettings(), resetBrand()])}
               className="px-4 py-2 bg-muted text-foreground rounded-lg hover:bg-muted/80 transition-colors text-sm font-medium"
             >
               Reset to Defaults
@@ -114,6 +130,12 @@ export default function SettingsPage() {
         </aside>
 
         <main className="flex-1 p-8 space-y-12 max-w-5xl">
+          <BrandingSettings
+            brand={brand}
+            settings={brandSettings}
+            saveBrand={saveBrand}
+            resetBrand={resetBrand}
+          />
           <FeatureTogglesSettings
             settings={settings}
             saveSettings={saveSettings}

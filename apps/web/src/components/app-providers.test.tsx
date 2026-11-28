@@ -12,16 +12,16 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("renders Donut's public site without initializing Clerk on the new origin", async () => {
+it("renders Clover's public site without initializing Clerk on the new origin", async () => {
   vi.stubGlobal("window", { location: { hostname: "donut.juanquenga.com" } });
   const { AppProviders, authConfigured } = await import("./app-providers");
   expect(authConfigured).toBe(false);
-  expect(renderToStaticMarkup(<AppProviders><p>Donut</p></AppProviders>)).toBe("<p>Donut</p>");
+  expect(renderToStaticMarkup(<AppProviders><p>Clover</p></AppProviders>)).toBe("<p>Clover</p>");
 });
 
 it("keeps the existing Clerk provider on the trusted account origin", async () => {
   vi.stubGlobal("window", { location: { hostname: "voltresale.app" } });
   const { AppProviders, authConfigured } = await import("./app-providers");
   expect(authConfigured).toBe(true);
-  expect(renderToStaticMarkup(<AppProviders><p>Donut</p></AppProviders>)).toContain("data-clerk-provider");
+  expect(renderToStaticMarkup(<AppProviders><p>Clover</p></AppProviders>)).toContain("data-clerk-provider");
 });

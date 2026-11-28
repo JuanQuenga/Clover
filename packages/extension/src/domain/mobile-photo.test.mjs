@@ -49,6 +49,6 @@ test("buildMobilePhotoDownloadFilename avoids disposable session and batch folde
       photoBatchId: "batch/456",
       sessionId: "abc/123",
     }),
-    "Donut Photos/photo-1-front-label.webp"
+    "Clover Photos/photo-1-front-label.webp"
   );
 });
