@@ -27,10 +27,10 @@ export const Route = createFileRoute("/")({
     meta: [
       {
         name: "apple-itunes-app",
-        content: "app-id=6771770148, app-argument=https://donut.juanquenga.com/",
+        content: "app-id=6771770148, app-argument=https://clover.juanquenga.com/",
       },
     ],
-    links: [{ rel: "canonical", href: "https://donut.juanquenga.com/" }],
+    links: [{ rel: "canonical", href: "https://clover.juanquenga.com/" }],
   }),
   component: Home,
 });
@@ -643,7 +643,7 @@ function BrowserWorkspaceMock() {
                 <div className="space-y-1">
                   <RecentRow
                     title="Clover - Chrome scanner session"
-                    url="donut.juanquenga.com/clip"
+                    url="clover.juanquenga.com/clip"
                     active
                   />
                   <RecentRow

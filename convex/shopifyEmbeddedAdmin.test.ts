@@ -98,7 +98,7 @@ test("embedded admin CORS accepts Clover and existing origins while rejecting lo
   const fetched = mockShopify();
   const t = convexTest(schema, modules);
   const path = "/api/shopify/admin/status";
-  for (const origin of ["https://donut.juanquenga.com", "https://voltresale.app", "http://localhost:5173"]) {
+  for (const origin of ["https://clover.juanquenga.com", "https://donut.juanquenga.com", "https://voltresale.app", "http://localhost:5173"]) {
     const preflight = await t.fetch(path, { method: "OPTIONS", headers: { Origin: origin } });
     expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe(origin);
     const response = await t.fetch(path, adminRequest(idToken(), {}, origin));

@@ -177,7 +177,7 @@ export function ShopifyAuditApp() {
       <footer className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 pb-8 text-xs text-zinc-500 sm:px-8">
         <span>Use Clover Resale with your Shopify store session.</span>
         <nav className="flex gap-5" aria-label="Help and policies">
-          <a className="hover:text-zinc-900 hover:underline" href="https://donut.juanquenga.com/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
+          <a className="hover:text-zinc-900 hover:underline" href="https://clover.juanquenga.com/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
           <a className="hover:text-zinc-900 hover:underline" href="mailto:juanquenga@gmail.com">Support</a>
         </nav>
       </footer>
