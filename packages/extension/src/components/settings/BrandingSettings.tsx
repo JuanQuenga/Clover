@@ -60,30 +60,46 @@ export function BrandingSettings({
   const [nameInput, setNameInput] = useState(settings.name);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const settingsRef = useRef(settings);
+  const mutationGenRef = useRef(0);
 
   useEffect(() => {
+    settingsRef.current = settings;
     setNameInput(settings.name);
-  }, [settings.name]);
+  }, [settings]);
+
+  const runSave = async (next: ExtensionBrandSettings) => {
+    setUploadError(null);
+    try {
+      await saveBrand(next);
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "Could not save branding settings.",
+      );
+    }
+  };
 
   const commitName = () => {
     const nextName = nameInput.trim() || DEFAULT_EXTENSION_BRAND_NAME;
     setNameInput(nextName);
-    if (nextName !== settings.name) {
-      void saveBrand({ ...settings, name: nextName });
+    if (nextName !== settingsRef.current.name) {
+      mutationGenRef.current += 1;
+      void runSave({ ...settingsRef.current, name: nextName });
     }
   };
 
   const selectPreset = (presetId: Exclude<ExtensionBrandIconPreset, "custom">) => {
-    setUploadError(null);
+    mutationGenRef.current += 1;
+    const current = settingsRef.current;
     const preset = EXTENSION_BRAND_PRESETS.find((item) => item.id === presetId);
     const currentIsPresetDefault = EXTENSION_BRAND_PRESETS.some(
-      (item) => item.defaultName === settings.name,
+      (item) => item.defaultName === current.name,
     );
     const nextName =
-      currentIsPresetDefault && preset ? preset.defaultName : settings.name;
+      currentIsPresetDefault && preset ? preset.defaultName : current.name;
     setNameInput(nextName);
-    void saveBrand({
-      ...settings,
+    void runSave({
+      ...current,
       name: nextName,
       iconPreset: presetId,
     });
@@ -93,16 +109,20 @@ export function BrandingSettings({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    const gen = ++mutationGenRef.current;
     setUploadError(null);
     try {
       const dataUrl = await fileToSquarePngDataUrl(file);
+      if (gen !== mutationGenRef.current) return;
+      const current = settingsRef.current;
       await saveBrand({
-        ...settings,
-        name: nameInput.trim() || settings.name,
+        ...current,
+        name: current.name,
         iconPreset: "custom",
         customIconDataUrl: dataUrl,
       });
     } catch (error) {
+      if (gen !== mutationGenRef.current) return;
       setUploadError(
         error instanceof Error ? error.message : "Could not use that image file.",
       );
@@ -128,8 +148,13 @@ export function BrandingSettings({
           <button
             type="button"
             onClick={() => {
+              mutationGenRef.current += 1;
               setUploadError(null);
-              void resetBrand();
+              void resetBrand().catch((error) => {
+                setUploadError(
+                  error instanceof Error ? error.message : "Could not reset branding.",
+                );
+              });
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border/60 hover:bg-muted/60 transition-colors shrink-0"
           >
@@ -225,9 +250,10 @@ export function BrandingSettings({
             {settings.customIconDataUrl && (
               <button
                 type="button"
-                onClick={() =>
-                  void saveBrand({ ...settings, iconPreset: "custom" })
-                }
+                onClick={() => {
+                  mutationGenRef.current += 1;
+                  void runSave({ ...settingsRef.current, iconPreset: "custom" });
+                }}
                 className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors ${
                   settings.iconPreset === "custom"
                     ? "border-primary bg-primary/10 text-foreground"

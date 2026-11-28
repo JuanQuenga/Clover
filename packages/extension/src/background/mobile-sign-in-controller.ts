@@ -1,5 +1,5 @@
 import { isTrustedExtensionPageSender, type ExtensionMessageSender } from "../access/sender-policy";
-import type { ResolvedExtensionBrand } from "../domain/extension-brand";
+import { getExtensionAssetUrl, type ResolvedExtensionBrand } from "../domain/extension-brand";
 
 // iPhone QR sign-in: the phone asks by email, every signed-in Chrome for that
 // account gets a notification, and only the computer the user clicks opens a
@@ -14,7 +14,7 @@ export type MobileSignInRequest = { requestId: string; expiresAt: number; mfaReq
 type ControllerOptions = {
   chromeApi: typeof chrome;
   sendOffscreenMessage: (message: unknown) => Promise<unknown>;
-  getBrand?: () => Pick<ResolvedExtensionBrand, "name" | "iconUrl">;
+  getBrand?: () => Pick<ResolvedExtensionBrand, "name" | "iconUrl" | "iconPaths" | "customIconDataUrl">;
   log?: (...args: unknown[]) => void;
   now?: () => number;
 };
@@ -69,9 +69,11 @@ export function createMobileSignInController(options: ControllerOptions) {
       const currentBrand = options.getBrand?.();
       const brandName = currentBrand?.name || "Clover";
       const notificationIcon =
-        currentBrand?.iconUrl && currentBrand.iconUrl.startsWith("data:image/png")
-          ? currentBrand.iconUrl
-          : chromeApi.runtime.getURL("/assets/icons/logo-128.png");
+        currentBrand?.customIconDataUrl && currentBrand.iconUrl === currentBrand.customIconDataUrl
+          ? currentBrand.customIconDataUrl
+          : currentBrand?.iconPaths?.[128]
+            ? getExtensionAssetUrl(`/${currentBrand.iconPaths[128]}`, chromeApi.runtime)
+            : chromeApi.runtime.getURL("/assets/icons/logo-128.png");
       await chromeApi.notifications.create(`${MOBILE_SIGN_IN_NOTIFICATION_PREFIX}${request.requestId}`, {
         type: "basic",
         iconUrl: notificationIcon,

@@ -151,9 +151,9 @@ export function ContextMenu({ actions, selectionActionCount, quickActions, lastS
         style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
       >
         <div className="hdr">
-          <span className="brand">
+          <span className="brand" title={brand.name}>
             <img alt="" className="brand-mark" src={brand.iconUrl} />
-            {brand.name}
+            <span className="brand-name">{brand.name}</span>
           </span>
           <button
             aria-label={`Dismiss ${brand.name} menu until this page reloads`}

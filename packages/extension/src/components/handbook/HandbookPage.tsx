@@ -64,15 +64,25 @@ type View =
 export default function HandbookPage() {
   const signedIn = useSidepanelSignedIn();
   const { signInOpen, openSignIn } = useSidepanelSignIn();
-  useEffect(() => { document.title = "Clover Handbook"; }, []);
+  const { brand } = useExtensionBrand();
+
+  useEffect(() => {
+    applyDocumentBrand(brand, `${brand.name} Handbook`);
+  }, [brand]);
 
   return (
     <div className="handbook-page sidepanel-shell">
       {signedIn === false ? (
         <div className="handbook-page-center">
           {signInOpen ? <SidepanelSignInCard page="/handbook.html" /> : (
-            <PageNotice icon={<LogIn />} title="Sign in to open the handbook" copy="Handbook entries are saved to your Clover account.">
-              <button type="button" className="handbook-button is-primary is-wide" onClick={openSignIn}>Sign in to Clover</button>
+            <PageNotice
+              icon={<LogIn />}
+              title="Sign in to open the handbook"
+              copy={`Handbook entries are saved to your ${brand.name} account.`}
+            >
+              <button type="button" className="handbook-button is-primary is-wide" onClick={openSignIn}>
+                Sign in to {brand.name}
+              </button>
             </PageNotice>
           )}
         </div>
@@ -158,9 +168,6 @@ function HandbookLayout({ entries }: { entries: HandbookEntry[] }) {
   });
 
   const { brand } = useExtensionBrand();
-  useEffect(() => {
-    applyDocumentBrand(brand, `${brand.name} Handbook`);
-  }, [brand]);
 
   return (
     <div className="handbook-page-grid">

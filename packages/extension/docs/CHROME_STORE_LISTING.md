@@ -46,7 +46,7 @@ NEW TAB
 
 Clover can replace the new-tab page with a resale-focused start page: recently closed tabs, quick links, and bookmarks.
 
-Its search box is scoped to four resale lookups — PriceCharting, BarcodeLookup by UPC, eBay sold prices, and available Shopify inventory — with single-letter prefixes (p, u, e, s) to switch between them. The new-tab override can be turned off in Settings.
+Its search box is scoped to four resale lookups — PriceCharting, BarcodeLookup by UPC, eBay sold prices, and available Shopify inventory — with single-letter prefixes (p, u, e, s) to switch between them.
 
 OFFER CALCULATOR AND SIDE PANEL
 

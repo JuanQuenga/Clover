@@ -585,7 +585,7 @@ export default defineContentScript({
       host.style.inset = "0";
       host.style.zIndex = "2147483647";
       host.style.pointerEvents = "none"; // Initially hidden
-      shadow = host.attachShadow({ mode: "open" });
+      shadow = host.attachShadow({ mode: "closed" });
       const style = document.createElement("style");
       style.textContent = styles();
       rootEl = document.createElement("div");
@@ -804,7 +804,7 @@ export default defineContentScript({
         closeSelectionSuggestions({ suppressCurrent: true });
         // Allow native menu if Ctrl key is pressed or feature is disabled
         // or if extension has been dismissed for this session
-        if (e.ctrlKey || !enabled || dismissedUntilRefresh) return;
+        if (!e.isTrusted || e.ctrlKey || !enabled || dismissedUntilRefresh) return;
 
         // Prevent menu on inputs if selection is empty? No, we want quick actions like Paste.
         // Just let it open.

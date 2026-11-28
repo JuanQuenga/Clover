@@ -9,6 +9,9 @@ import type { LogFn } from "./runtime-action-registry";
 type BrandControllerOptions = {
   chromeApi: typeof chrome;
   log?: LogFn;
+  renderCustomIcon?: (
+    dataUrl: string,
+  ) => Promise<Record<16 | 32 | 48 | 128, ImageData> | null>;
 };
 
 const TOOLBAR_ICON_SIZES = [16, 32, 48, 128] as const;
@@ -41,6 +44,7 @@ async function renderDataUrlToActionImageData(
 export function createExtensionBrandController({
   chromeApi,
   log = () => undefined,
+  renderCustomIcon = renderDataUrlToActionImageData,
 }: BrandControllerOptions) {
   const resolveUrl = (assetPath: string) =>
     getExtensionAssetUrl(assetPath, chromeApi.runtime);
@@ -49,23 +53,33 @@ export function createExtensionBrandController({
     undefined,
     resolveUrl,
   );
+  let applySeq = 0;
 
   async function applyBrand(raw: unknown): Promise<ResolvedExtensionBrand> {
+    const seq = ++applySeq;
     const brand = resolveExtensionBrand(raw, resolveUrl);
     currentBrand = brand;
+
+    let customImageData: Record<16 | 32 | 48 | 128, ImageData> | null = null;
+    if (brand.iconPreset === "custom" && brand.customIconDataUrl) {
+      try {
+        customImageData = await renderCustomIcon(brand.customIconDataUrl);
+      } catch (error) {
+        log("Failed to decode custom extension icon", error);
+      }
+      if (seq !== applySeq) return currentBrand;
+    }
 
     try {
       await chromeApi.action?.setTitle?.({ title: brand.name });
     } catch (error) {
       log("Failed to set extension action title", error);
     }
+    if (seq !== applySeq) return currentBrand;
 
     try {
-      if (brand.iconPreset === "custom" && brand.customIconDataUrl) {
-        const imageData = await renderDataUrlToActionImageData(brand.customIconDataUrl);
-        if (imageData) {
-          await chromeApi.action?.setIcon?.({ imageData });
-        }
+      if (customImageData) {
+        await chromeApi.action?.setIcon?.({ imageData: customImageData });
       } else if (brand.iconPaths) {
         await chromeApi.action?.setIcon?.({ path: brand.iconPaths });
       }
@@ -73,7 +87,7 @@ export function createExtensionBrandController({
       log("Failed to set extension action icon", error);
     }
 
-    return brand;
+    return currentBrand;
   }
 
   async function sync(): Promise<ResolvedExtensionBrand> {

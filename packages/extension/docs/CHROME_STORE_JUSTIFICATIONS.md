@@ -88,7 +88,7 @@ Clover provides a resale workflow that combines price research, offer calculatio
 
 ## Detailed Description
 
-Clover is a free browser extension designed to improve productivity and browsing efficiency for resale workflows. It features a command palette for quick access to tabs, bookmarks, history, quick links, search providers, and Mobile Scanner. The optional new-tab page shows recently closed tabs, quick links, and bookmarks, with a search box scoped to resale lookups (PriceCharting, BarcodeLookup, eBay sold prices, Shopify inventory) rather than the open web. The sidepanel hosts Mobile Scanner results and an Offer Calculator, while content scripts add resale-oriented helpers on eBay, Shopify, and pages with UPC codes. The extension is built with performance in mind and respects user privacy by minimizing data collection and processing most functionality locally.
+Clover is a free browser extension designed to improve productivity and browsing efficiency for resale workflows. It features a command palette for quick access to tabs, bookmarks, history, quick links, search providers, and Mobile Scanner. The new-tab page shows recently closed tabs, quick links, and bookmarks, with a search box scoped to resale lookups (PriceCharting, BarcodeLookup, eBay sold prices, Shopify inventory). The sidepanel hosts Mobile Scanner results and an Offer Calculator, while content scripts add resale-oriented helpers on eBay, Shopify, and pages with UPC codes. The extension is built with performance in mind and respects user privacy by minimizing data collection and processing most functionality locally.
 
 The store listing text lives in [CHROME_STORE_LISTING.md](CHROME_STORE_LISTING.md). Keep both in sync with the shipped build — a listing that names a capability the reviewer cannot reproduce is a policy violation.
 
@@ -99,6 +99,7 @@ I certify that this extension's data usage complies with the Chrome Web Store De
 Disclosed handled-data categories:
 
 - Personally identifiable information.
+- Account access metadata (including legacy subscription status for existing accounts; all features are free).
 - Authentication information handled through Clerk.
 - Location information, including IP-derived connection metadata used by hosted services and WebRTC signaling.
 - Web history processed locally for the user-facing command palette and new-tab experience.

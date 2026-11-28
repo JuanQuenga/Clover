@@ -62,20 +62,20 @@ export function useExtensionBrand() {
   const saveBrand = useCallback(
     async (next: ExtensionBrandSettings) => {
       const normalized = normalizeExtensionBrandSettings(next);
-      setSettings(normalized);
       if (typeof chrome !== "undefined" && chrome.storage?.local?.set) {
         await chrome.storage.local.set({ [EXTENSION_BRAND_STORAGE_KEY]: normalized });
       }
+      setSettings(normalized);
       showSavedFeedback();
     },
     [showSavedFeedback],
   );
 
   const resetBrand = useCallback(async () => {
-    setSettings({ ...DEFAULT_EXTENSION_BRAND_SETTINGS });
     if (typeof chrome !== "undefined" && chrome.storage?.local?.remove) {
       await chrome.storage.local.remove(EXTENSION_BRAND_STORAGE_KEY);
     }
+    setSettings({ ...DEFAULT_EXTENSION_BRAND_SETTINGS });
     showSavedFeedback();
   }, [showSavedFeedback]);
 

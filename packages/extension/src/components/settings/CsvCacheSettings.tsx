@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Check, Download, RefreshCw, Trash2 } from "lucide-react";
+import { getExtensionAssetUrl } from "../../domain/extension-brand";
+import { useExtensionBrand } from "../../hooks/useExtensionBrand";
 import type { SaveExtensionSettings } from "@/src/hooks/useExtensionSettings";
 import type { CmdkSettings } from "@/src/types/settings";
 
@@ -12,6 +14,7 @@ export function CsvCacheSettings({
   settings,
   saveSettings,
 }: CsvCacheSettingsProps) {
+  const { brand } = useExtensionBrand();
   const [csvCacheCleared, setCsvCacheCleared] = useState(false);
   const [csvRefreshing, setCsvRefreshing] = useState(false);
   const [csvDownloading, setCsvDownloading] = useState(false);
@@ -94,7 +97,9 @@ export function CsvCacheSettings({
       console.error("[Settings] Error downloading default CSV:", error);
       chrome.notifications.create({
         type: "basic",
-        iconUrl: "/assets/icons/logo-48.png",
+        iconUrl: brand.iconPaths
+          ? getExtensionAssetUrl(brand.iconPaths[128])
+          : brand.iconUrl,
         title: "Download Failed",
         message: "Failed to download CSV. Please try again.",
       });
