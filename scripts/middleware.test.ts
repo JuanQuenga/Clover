@@ -31,6 +31,34 @@ describe("Donut and Clover account-domain compatibility", () => {
   });
 });
 
+describe("voltresale.app public pages", () => {
+  it.each(["/", "/index.html", "/privacy", "/privacy.html", "/privacy/", "/data-sources", "/scanner-demo", "/thankyou"])(
+    "moves %s to clover.juanquenga.com",
+    (path) => {
+      const response = middleware(new Request(`https://voltresale.app${path}?ref=old`));
+      expect(response.status).toBe(308);
+      expect(response.headers.get("Location")).toBe(`https://clover.juanquenga.com${path}?ref=old`);
+    },
+  );
+
+  it.each([
+    "https://voltresale.app/dashboard",
+    "https://voltresale.app/sign-in",
+    "https://voltresale.app/app-sign-in.html",
+    "https://voltresale.app/clip",
+    "https://voltresale.app/settings",
+    "https://voltresale.app/privacy-extra",
+    "https://clover.juanquenga.com/",
+    "https://clover.juanquenga.com/privacy",
+  ])("keeps %s where it is", (url) => {
+    expect(middleware(new Request(url)).headers.get("Location")).toBeNull();
+  });
+
+  it("routes every public page through the middleware", () => {
+    expect(config.matcher).toEqual(expect.arrayContaining(["/", "/index.html", "/privacy/:path*", "/privacy.html", "/data-sources/:path*", "/scanner-demo/:path*", "/thankyou/:path*"]));
+  });
+});
+
 describe("Shopify Admin frame policy", () => {
   it("permits only the requested Shopify store and Shopify Admin", () => {
     const response = middleware(new Request("https://voltresale.app/shopify?shop=demo-shop.myshopify.com"));
