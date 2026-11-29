@@ -28,7 +28,7 @@ test("without a selection, disables search while retaining general actions", () 
   expect(html).toContain("Select text on the page first");
   expect(html).not.toContain('role="radiogroup"');
   expect(html).toContain("Settings");
-  expect(html).toContain("Donut");
+  expect(html).toContain("Clover");
   expect(html).toContain('src="chrome-extension://extension/assets/icons/logo-hd.svg"');
   expect(html).not.toContain("Open link");
 });

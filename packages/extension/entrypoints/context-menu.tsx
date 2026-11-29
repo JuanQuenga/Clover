@@ -14,9 +14,9 @@ import { initializeSidePanelContext } from "../src/lib/sidepanel-gesture";
 import { installUpcHoverMenu } from "../src/lib/upc-hover-menu";
 import { readPageSelection } from "../src/lib/page-selection";
 import { positionSelectionSuggestions, selectionSuggestionActionWidth, selectionSuggestionPillWidth, shouldShowSelectionSuggestions } from "../src/domain/selection-suggestions";
-import { DEFAULT_CONTEXT_ACTIONS, DEFAULT_POPUP_ACTIONS, UPC_HOVER_ACTIONS, linkToTextHighlight, normalizeSelectionActions, selectionActionKey, selectionActionLabel, selectionActionUrl, type SelectionAction } from "../src/domain/selection-actions";
+import { CONTEXT_MENU_ACTION_LIMIT, DEFAULT_CONTEXT_ACTIONS, DEFAULT_POPUP_ACTIONS, UPC_HOVER_ACTIONS, linkToTextHighlight, normalizeSelectionActions, selectionActionKey, selectionActionLabel, selectionActionUrl, type SelectionAction } from "../src/domain/selection-actions";
 import { deepActiveElement, isolateMenuPointerEvents } from "../src/domain/context-menu-host";
-import { Search, PackageSearch, TrendingUp, Copy, Clipboard, ExternalLink, Download, Settings, ChevronLeft, ChevronRight, Smartphone, Calculator, Link2, BookOpen, Sparkles } from "lucide-react";
+import { Search, PackageSearch, TrendingUp, Copy, Clipboard, ExternalLink, Download, Settings, ChevronLeft, ChevronRight, Smartphone, Calculator, Link2, BookOpen, Sparkles, RadioTower } from "lucide-react";
 
 export default defineContentScript({
   matches: ["<all_urls>"],
@@ -58,6 +58,7 @@ export default defineContentScript({
         contextMenuSelectionActions = normalizeSelectionActions(
           s?.contextMenu?.contextMenuSelectionActions,
           DEFAULT_CONTEXT_ACTIONS,
+          CONTEXT_MENU_ACTION_LIMIT,
         );
       });
     } catch (_) {}
@@ -473,6 +474,7 @@ export default defineContentScript({
     const selectionActionIcons = {
       ebay: PackageSearch,
       "google-upc": Search,
+      "fcc-id": RadioTower,
       pricecharting: TrendingUp,
       "google-search": Search,
       "copy-highlight-link": Link2,
@@ -585,7 +587,7 @@ export default defineContentScript({
       host.style.inset = "0";
       host.style.zIndex = "2147483647";
       host.style.pointerEvents = "none"; // Initially hidden
-      shadow = host.attachShadow({ mode: "open" });
+      shadow = host.attachShadow({ mode: "closed" });
       const style = document.createElement("style");
       style.textContent = styles();
       rootEl = document.createElement("div");
@@ -804,7 +806,7 @@ export default defineContentScript({
         closeSelectionSuggestions({ suppressCurrent: true });
         // Allow native menu if Ctrl key is pressed or feature is disabled
         // or if extension has been dismissed for this session
-        if (e.ctrlKey || !enabled || dismissedUntilRefresh) return;
+        if (!e.isTrusted || e.ctrlKey || !enabled || dismissedUntilRefresh) return;
 
         // Prevent menu on inputs if selection is empty? No, we want quick actions like Paste.
         // Just let it open.
@@ -920,6 +922,7 @@ export default defineContentScript({
       contextMenuSelectionActions = normalizeSelectionActions(
         contextSettings?.contextMenuSelectionActions,
         DEFAULT_CONTEXT_ACTIONS,
+        CONTEXT_MENU_ACTION_LIMIT,
       );
       closeMenu();
       closeSelectionSuggestions();

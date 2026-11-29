@@ -217,6 +217,30 @@ test("forwards compare detail requests from the compare page with valid product 
   assert.equal(messages.length, 1);
 });
 
+test("forwards front-of-store requests from the floor page for the named or active store", async () => {
+  const messages = [];
+  const controller = createShopifyAuditController({
+    chromeApi: { storage: { local: memoryStorage({ shopifyActiveShop: "active.myshopify.com" }) } },
+    extensionId: "ext",
+    sendOffscreenMessage: async (message) => {
+      messages.push(message);
+      return { success: true, value: { shop: "active.myshopify.com", items: [], truncated: false, scannedProducts: 0 } };
+    },
+  });
+  const request = (extra, url = "chrome-extension://ext/shopify-floor.html") => new Promise((resolve) => {
+    assert.equal(controller.handleMessage({ action: "shopifyAuditFrontInventory", ...extra }, { id: "ext", url }, resolve), true);
+  });
+  assert.equal((await request({})).success, true);
+  assert.equal((await request({ shop: "Second.myshopify.com" })).success, true);
+  assert.deepEqual(messages, [
+    { action: "shopifyAuditOffscreenFrontInventory", shop: "active.myshopify.com" },
+    { action: "shopifyAuditOffscreenFrontInventory", shop: "second.myshopify.com" },
+  ]);
+  assert.equal((await request({ shop: "evil.test" })).success, false);
+  assert.deepEqual(await request({}, "https://evil.test/shopify-floor.html"), { success: false, error: "unauthorized_extension_sender" });
+  assert.equal(messages.length, 2);
+});
+
 test("binds Shopify authorization to this browser before opening the approval tab", async () => {
   const callback = `${new URL(EXTENSION_SCANNER_SIGNAL_URL).origin}/api/shopify/callback`;
   const cookies = [];

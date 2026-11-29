@@ -30,7 +30,7 @@ Open the returned URL at `/sign-in`. Sign in and verify that `/dashboard` loads 
 
 ## Use automatic branch previews
 
-The project already connects to `JuanQuenga/Donut` on GitHub, with deployments enabled and `main` as the production branch. Push an approved non-production branch to create its preview deployment. Do not open a pull request just to create a preview.
+The project already connects to `JuanQuenga/Clover` on GitHub, with deployments enabled and `main` as the production branch. Push an approved non-production branch to create its preview deployment. Do not open a pull request just to create a preview.
 
 Do not push `main` to test this workflow. A push to the configured production branch can deploy production. For an HTTPS preview of a local `main` checkout, use `pnpm deploy:preview` instead.
 

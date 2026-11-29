@@ -200,12 +200,16 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .newtab-header-logo {
   width: 28px;
   height: 28px;
   border-radius: 8px;
+  flex-shrink: 0;
+  object-fit: contain;
 }
 
 .newtab-header-title {
@@ -214,12 +218,16 @@
   color: var(--nt-text);
   margin: 0;
   letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .newtab-header-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .newtab-settings-button {

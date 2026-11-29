@@ -37,6 +37,8 @@ import {
   type HandbookFilter,
 } from "@volt/handbook";
 import { useHandbookCategoryOrder, useHandbookEntries } from "../../hooks/useHandbookEntries";
+import { applyDocumentBrand } from "../../domain/extension-brand";
+import { useExtensionBrand } from "../../hooks/useExtensionBrand";
 import { cn } from "../../lib/utils";
 import { ExtensionAccountControl, SidepanelSignInCard, useSidepanelSignIn, useSidepanelSignedIn } from "../access/ExtensionAccess";
 import {
@@ -62,15 +64,25 @@ type View =
 export default function HandbookPage() {
   const signedIn = useSidepanelSignedIn();
   const { signInOpen, openSignIn } = useSidepanelSignIn();
-  useEffect(() => { document.title = "Donut Handbook"; }, []);
+  const { brand } = useExtensionBrand();
+
+  useEffect(() => {
+    applyDocumentBrand(brand, `${brand.name} Handbook`);
+  }, [brand]);
 
   return (
     <div className="handbook-page sidepanel-shell">
       {signedIn === false ? (
         <div className="handbook-page-center">
           {signInOpen ? <SidepanelSignInCard page="/handbook.html" /> : (
-            <PageNotice icon={<LogIn />} title="Sign in to open the handbook" copy="Handbook entries are saved to your Donut account.">
-              <button type="button" className="handbook-button is-primary is-wide" onClick={openSignIn}>Sign in to Donut</button>
+            <PageNotice
+              icon={<LogIn />}
+              title="Sign in to open the handbook"
+              copy={`Handbook entries are saved to your ${brand.name} account.`}
+            >
+              <button type="button" className="handbook-button is-primary is-wide" onClick={openSignIn}>
+                Sign in to {brand.name}
+              </button>
             </PageNotice>
           )}
         </div>
@@ -155,11 +167,13 @@ function HandbookLayout({ entries }: { entries: HandbookEntry[] }) {
     defaults: { category: filter.kind === "category" ? filter.category : "", ...defaults },
   });
 
+  const { brand } = useExtensionBrand();
+
   return (
     <div className="handbook-page-grid">
       <aside className="handbook-nav">
         <div className="handbook-brand">
-          <img src="/assets/icons/logo.png" alt="" />
+          <img src={brand.iconUrl} alt="" />
           <span>Handbook</span>
         </div>
         <nav aria-label="Handbook categories">

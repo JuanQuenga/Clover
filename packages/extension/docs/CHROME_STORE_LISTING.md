@@ -26,7 +26,7 @@ violation, so the listing stays silent about it. Do not add it back.
 
 ## Single purpose
 
-Volt provides a resale workflow that combines price research, purchase-offer
+Clover provides a resale workflow that combines price research, offer
 calculation, browser productivity tools, and user-initiated mobile capture of
 product text, barcodes, notes, and photos.
 
@@ -34,27 +34,27 @@ product text, barcodes, notes, and photos.
 
 > Paste the block below into the dashboard verbatim.
 
-Volt is a browser extension for people who buy and resell electronics. It keeps price research, offer math, barcode and photo capture, and listing helpers next to the tabs you already have open, so you can go from sizing up an item to listing it with fewer tabs and less copy/paste.
+Clover is a free browser extension for people who buy and resell electronics. It keeps price research, offer math, barcode and photo capture, and listing helpers next to the tabs you already have open, so you can go from sizing up an item to listing it with fewer tabs and less copy/paste.
 
 COMMAND PALETTE
 
-Press Cmd+Shift+K (Ctrl+Shift+K on Windows and Linux) to open Volt on any page. From one input you can jump to an open tab, bookmark, or history entry, follow a quick link, or launch the Mobile Scanner.
+Press Cmd+Shift+K (Ctrl+Shift+K on Windows and Linux) to open Clover on any page. From one input you can jump to an open tab, bookmark, or history entry, follow a quick link, or launch the Mobile Scanner.
 
 The palette also routes a query to a retail or pricing site by typing a trigger first: "ebay" for eBay sold prices, "pc" for PriceCharting, "upc" for UPCItemDB, "amazon" for Amazon, "bb" for Best Buy. Home Depot, Lowe's, Menards, and Micro Center are included too. Every destination can be enabled, disabled, and reordered in Settings, and you can add your own with a custom URL template.
 
 NEW TAB
 
-Volt can replace the new-tab page with a resale-focused start page: recently closed tabs, quick links, and bookmarks.
+Clover can replace the new-tab page with a resale-focused start page: recently closed tabs, quick links, and bookmarks.
 
-Its search box is scoped to four resale lookups — PriceCharting, BarcodeLookup by UPC, eBay sold prices, and available Shopify inventory — with single-letter prefixes (p, u, e, s) to switch between them. The new-tab override can be turned off in Settings.
+Its search box is scoped to four resale lookups — PriceCharting, BarcodeLookup by UPC, eBay sold prices, and available Shopify inventory — with single-letter prefixes (p, u, e, s) to switch between them.
 
 OFFER CALCULATOR AND SIDE PANEL
 
-The side panel holds an offer calculator for working out what to pay against a target margin, with configurable rate tables for standard, premium, checkout, and new-customer offers. Captures sent from the Volt mobile app land here too.
+The side panel holds an offer calculator for working out what to offer against a target margin, with configurable rate tables for standard, premium, checkout, and new-customer offers. Captures sent from the Clover mobile app land here too.
 
 MOBILE CAPTURE
 
-Sign in and pair the Volt iPhone app to capture barcodes, OCR text, notes, and photos on your phone and have them show up in the browser. Captures sync to the signed-in account's workspace and are delivered to whichever browser you have set as the active target. Pairing and every capture are user-initiated.
+Sign in and pair the Clover iPhone app to capture barcodes, OCR text, notes, and photos on your phone and have them show up in the browser. Captures sync to your signed-in account's workspace and are delivered to whichever browser you have set as the active target. Pairing and every capture are user-initiated.
 
 ON-PAGE HELPERS
 
@@ -65,6 +65,6 @@ ON-PAGE HELPERS
 
 PRIVACY
 
-Most functionality runs locally in the browser. Tabs, bookmarks, and history are read only to populate the command palette and new tab, and are not transmitted. Mobile captures sync only for the signed-in account. Full policy: https://voltresale.app/privacy
+Most functionality runs locally in the browser. Tabs, bookmarks, and history are read only to populate the command palette and new tab, and are not transmitted. Mobile captures sync only for the signed-in account. Full policy: https://donut.juanquenga.com/privacy
 
-Cloud workspace and mobile capture sync are free for every signed-in account, with three days of rolling capture history. Existing App Store subscriptions remain supported for legacy AI allowances. The extension's browser features are free.
+Clover is completely free. All browser tools, cloud workspace sync, and mobile capture features are included for every signed-in account, with three days of rolling capture history.

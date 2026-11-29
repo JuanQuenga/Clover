@@ -12,6 +12,8 @@ export type ShopifyAuditResult = {
 };
 
 export const MAX_COMPARE_PRODUCTS = 8;
+/** Located items one front-of-store scan returns at most; matches the server. */
+export const MAX_FRONT_ITEMS = 2000;
 
 export type ShopifyProductDetails = {
   id: string;
@@ -27,7 +29,8 @@ export type ShopifyProductDetails = {
   vendor: string | null;
   productType: string | null;
   descriptionHtml: string;
-  variants: Array<{ id: string; title: string; sku: string | null; price: string | null }>;
+  /** `inventoryQuantity` is null (or missing from an older backend) when Shopify doesn't report one. */
+  variants: Array<{ id: string; title: string; sku: string | null; price: string | null; inventoryQuantity?: number | null }>;
 };
 
 export type ShopifyAuditDateRange = {

@@ -9,17 +9,17 @@ enum MobileAccessError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            "Donut could not read the access response."
+            "Clover could not read the access response."
         case .rejected(let statusCode, let detail):
             if let detail, !detail.isEmpty {
-                "Donut access was rejected (\(statusCode)): \(detail)"
+                "Clover access was rejected (\(statusCode)): \(detail)"
             } else {
-                "Donut access was rejected (\(statusCode))."
+                "Clover access was rejected (\(statusCode))."
             }
         case .signInRequired:
-            "Sign in to manage a Donut subscription."
+            "Sign in to manage a Clover subscription."
         case .missingAppAccountToken:
-            "Donut could not prepare this account for an App Store purchase."
+            "Clover could not prepare this account for an App Store purchase."
         }
     }
 }

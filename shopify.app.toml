@@ -3,11 +3,11 @@
 client_id = "bb8ca207d552d55ac6cab546f963f0af"
 application_url = "https://donut.juanquenga.com/shopify"
 embedded = true
-name = "Donut"
+name = "Clover"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_products"
+scopes = "read_products,write_products,write_inventory"
 optional_scopes = [ ]
 
 [auth]

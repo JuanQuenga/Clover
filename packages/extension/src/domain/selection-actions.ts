@@ -3,6 +3,7 @@ import { buildSearchUrl, SEARCH_URL_TEMPLATES } from "./search.ts";
 export const SELECTION_ACTIONS = [
   { id: "ebay", label: "eBay Prices" },
   { id: "google-upc", label: "Search for UPC" },
+  { id: "fcc-id", label: "Search for FCC ID" },
   { id: "pricecharting", label: "PriceCharting" },
   { id: "google-search", label: "Search Google" },
   { id: "copy-highlight-link", label: "Copy link to highlight" },
@@ -21,6 +22,10 @@ export type CustomSelectionAction = {
 };
 export type SelectionAction = SelectionActionId | CustomSelectionAction;
 
+/** The highlighted-text popup is a three-column pill; the right-click menu is a list. */
+export const POPUP_ACTION_LIMIT = 3;
+export const CONTEXT_MENU_ACTION_LIMIT = 4;
+
 export const DEFAULT_POPUP_ACTIONS: SelectionActionId[] = [
   "ebay",
   "google-upc",
@@ -31,6 +36,7 @@ export const DEFAULT_CONTEXT_ACTIONS: SelectionActionId[] = [
   "ebay",
   "google-upc",
   "pricecharting",
+  "fcc-id",
 ];
 
 /** Hovering a highlighted UPC shows these, plus Copy UPC. */
@@ -66,8 +72,9 @@ export function selectionActionKey(action: SelectionAction): string {
 export function normalizeSelectionActions(
   value: unknown,
   fallback: readonly SelectionAction[],
+  limit = POPUP_ACTION_LIMIT,
 ): SelectionAction[] {
-  if (!Array.isArray(value)) return fallback.map((action) => typeof action === "string" ? action : { ...action });
+  if (!Array.isArray(value)) return fallback.slice(0, limit).map((action) => typeof action === "string" ? action : { ...action });
   const result: SelectionAction[] = [];
   const seen = new Set<string>();
   for (const entry of value) {
@@ -77,7 +84,7 @@ export function normalizeSelectionActions(
     if (!action) continue;
     const key = selectionActionKey(action);
     if (!seen.has(key)) { result.push(action); seen.add(key); }
-    if (result.length === 3) break;
+    if (result.length === limit) break;
   }
   return result;
 }
@@ -105,6 +112,8 @@ export function selectionActionUrl(action: SelectionAction, text: string): strin
       return `https://www.google.com/search?q=${encodeURIComponent(`UPC for ${text}`)}`;
     case "pricecharting":
       return buildSearchUrl(SEARCH_URL_TEMPLATES.pricecharting, text);
+    case "fcc-id":
+      return fccIdSearchUrl(text);
     case "google-search":
       return `https://www.google.com/search?q=${encoded}`;
     case "look-up":
@@ -113,6 +122,19 @@ export function selectionActionUrl(action: SelectionAction, text: string): strin
     case "copy-highlight-link":
       return null;
   }
+}
+
+/** Opens fccid.io for the selected FCC ID, dropping an "FCC ID:" label and spaces. Falls back to Google when nothing ID-like is left. */
+export function fccIdSearchUrl(text: string): string {
+  const cleaned = text.trim().replace(/^fcc\s*-?\s*id\s*[:#.-]?\s*/i, "").toUpperCase();
+  // One token, or a grantee code (3 characters, or 5 starting with 2) and a
+  // product code split by a space, as some labels print it. Ordinary product
+  // names like "Apple iPhone 12" don't fit, so they go to a Google search.
+  const split = /^([A-Z0-9]{3}|2[A-Z0-9]{4})\s+([A-Z0-9][A-Z0-9-]*)$/.exec(cleaned);
+  const id = split ? `${split[1]}${split[2]}` : cleaned;
+  return /^[A-Z0-9][A-Z0-9-]{2,}$/.test(id) && /\d/.test(id)
+    ? `https://fccid.io/${encodeURIComponent(id)}`
+    : `https://www.google.com/search?q=${encodeURIComponent(`FCC ID ${text.trim()}`)}`;
 }
 
 export function linkToTextHighlight(pageUrl: string, selectedText: string): string | null {

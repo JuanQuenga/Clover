@@ -23,6 +23,8 @@ import {
 } from "../../lib/sidepanel-toast";
 import { ExtensionAccountControl } from "../access/ExtensionAccess";
 import { useComputerRegistration } from "../../hooks/useComputerRegistration";
+import { applyDocumentBrand } from "../../domain/extension-brand";
+import { useExtensionBrand } from "../../hooks/useExtensionBrand";
 import { computeToolTabIndicator } from "./tool-tab-indicator";
 
 type ActiveToast = {
@@ -72,6 +74,11 @@ export default function UnifiedSidepanel() {
   // unmounts on every tool switch and would let presence lapse while the user
   // is on another tool.
   useComputerRegistration();
+  const { brand } = useExtensionBrand();
+
+  useEffect(() => {
+    applyDocumentBrand(brand, `${brand.name} Tools`);
+  }, [brand]);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -247,7 +254,7 @@ export default function UnifiedSidepanel() {
       <div className="sidepanel-content-frame flex flex-1 flex-col overflow-hidden">
         <div className="sidepanel-tool-header">
           <div className="sidepanel-tool-row">
-            <div ref={toolTabsRef} className="sidepanel-tool-tabs" role="tablist" aria-label="Donut tools">
+            <div ref={toolTabsRef} className="sidepanel-tool-tabs" role="tablist" aria-label="Clover tools">
               <span
                 aria-hidden="true"
                 className="sidepanel-tool-tab-indicator"

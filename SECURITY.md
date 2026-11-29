@@ -4,7 +4,7 @@
 
 Please do not report suspected vulnerabilities in public issues.
 
-Use [GitHub private vulnerability reporting](https://github.com/JuanQuenga/Donut/security/advisories/new) to send a report to the maintainer without opening a public issue.
+Use [GitHub private vulnerability reporting](https://github.com/JuanQuenga/Clover/security/advisories/new) to send a report to the maintainer without opening a public issue.
 
 Include:
 

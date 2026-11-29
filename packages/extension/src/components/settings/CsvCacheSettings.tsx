@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Check, Download, RefreshCw, Trash2 } from "lucide-react";
+import { getExtensionAssetUrl } from "../../domain/extension-brand";
+import { useExtensionBrand } from "../../hooks/useExtensionBrand";
 import type { SaveExtensionSettings } from "@/src/hooks/useExtensionSettings";
 import type { CmdkSettings } from "@/src/types/settings";
 
@@ -12,6 +14,7 @@ export function CsvCacheSettings({
   settings,
   saveSettings,
 }: CsvCacheSettingsProps) {
+  const { brand } = useExtensionBrand();
   const [csvCacheCleared, setCsvCacheCleared] = useState(false);
   const [csvRefreshing, setCsvRefreshing] = useState(false);
   const [csvDownloading, setCsvDownloading] = useState(false);
@@ -83,7 +86,7 @@ export function CsvCacheSettings({
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "donut-quicklinks-template.csv";
+      link.download = "clover-quicklinks-template.csv";
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -94,7 +97,9 @@ export function CsvCacheSettings({
       console.error("[Settings] Error downloading default CSV:", error);
       chrome.notifications.create({
         type: "basic",
-        iconUrl: "/assets/icons/logo-48.png",
+        iconUrl: brand.iconPaths
+          ? getExtensionAssetUrl(brand.iconPaths[128])
+          : brand.iconUrl,
         title: "Download Failed",
         message: "Failed to download CSV. Please try again.",
       });
@@ -132,7 +137,7 @@ export function CsvCacheSettings({
                 </button>
               </div>
               <p className="text-sm text-muted-foreground mb-4">
-                Enter a custom Google Sheets CSV URL to load your own Donut
+                Enter a custom Google Sheets CSV URL to load your own Clover
                 Links. Leave empty to use the default URL.
               </p>
               <input
@@ -169,7 +174,7 @@ export function CsvCacheSettings({
                   Cache Management
                 </h3>
                 <p className="text-sm text-muted-foreground mb-3">
-                  Donut Links are cached for 30 minutes to improve performance.
+                  Clover Links are cached for 30 minutes to improve performance.
                   Use these options to manage your CSV cache.
                 </p>
                 <div className="text-xs text-muted-foreground space-y-1">

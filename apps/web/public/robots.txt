@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://donut.juanquenga.com/sitemap.xml
+Sitemap: https://clover.juanquenga.com/sitemap.xml

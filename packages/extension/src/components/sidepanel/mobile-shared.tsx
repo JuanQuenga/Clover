@@ -8,6 +8,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { useExtensionBrand } from "../../hooks/useExtensionBrand";
 import type { ScannerConnectionStatus } from "@volt/scanner-protocol";
 
 type StatusTone = "default" | "active" | "success" | "warning" | "error";
@@ -126,17 +127,18 @@ export function QrPairingPanel({
   qrDataUrl: string;
   hint: string;
 }) {
+  const { brand } = useExtensionBrand();
   return (
     <div className="flex flex-col items-center">
       <div className="liquid-glass concentric-xl relative w-full max-w-[280px] bg-white p-4 dark:bg-white">
         <img
           src={qrDataUrl}
-          alt="Scan this QR code with the Donut mobile app"
+          alt={`Scan this QR code with the ${brand.name} mobile app`}
           className="concentric-lg aspect-square w-full"
         />
         <div className="liquid-glass concentric-md absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center bg-white p-2 dark:bg-white">
           <img
-            src={chrome.runtime.getURL("/assets/icons/logo-128.png")}
+            src={brand.iconUrl}
             alt=""
             aria-hidden="true"
             className="h-full w-full object-contain"

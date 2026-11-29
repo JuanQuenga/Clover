@@ -64,7 +64,7 @@ enum AppConfiguration {
 
     private static func requiredURL(_ value: String) -> URL {
         guard let url = URL(string: value) else {
-            fatalError("Invalid bundled Donut URL: \(value)")
+            fatalError("Invalid bundled Clover URL: \(value)")
         }
         return url
     }

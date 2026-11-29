@@ -5,6 +5,8 @@ import { compareProductIds, compareShop, shopifyComparePath } from "../../shopif
 import { buildCompareModel, compareRowCount } from "../../shopify-compare/compare-model";
 import { parseListingHtml } from "../../shopify-compare/listing";
 import { CompareColumn } from "./CompareColumn";
+import { applyDocumentBrand } from "../../domain/extension-brand";
+import { useExtensionBrand } from "../../hooks/useExtensionBrand";
 import "./shopify-compare.css";
 
 type LoadState =
@@ -20,9 +22,11 @@ export function ShopifyComparePage() {
   const [retry, setRetry] = useState(0);
   const [onlyDifferences, setOnlyDifferences] = useState(false);
 
+  const { brand } = useExtensionBrand();
+
   useEffect(() => {
-    document.title = "Compare · Donut";
-  }, []);
+    applyDocumentBrand(brand, `Compare · ${brand.name}`);
+  }, [brand]);
 
   useEffect(() => {
     if (!requestedIds.length) return;
@@ -63,7 +67,7 @@ export function ShopifyComparePage() {
     <div className="compare-root">
       <header className="compare-header">
         <div className="compare-header-brand">
-          <img alt="" src="/assets/icons/logo.png" />
+          <img alt="" src={brand.iconUrl} />
           <div>
             <h1>Compare products</h1>
             <p>{columnCount} {columnCount === 1 ? "item" : "items"} side by side</p>

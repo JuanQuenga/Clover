@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 import { GripVertical, Pencil, X } from "lucide-react";
 import { HUGEICON_CATALOG } from "../../domain/hugeicon-catalog";
-import { DEFAULT_CONTEXT_ACTIONS, DEFAULT_POPUP_ACTIONS, normalizeSelectionActions, SELECTION_ACTIONS, selectionActionKey, selectionActionLabel, selectionActionUrl, validCustomActionUrl, type CustomSelectionAction, type SelectionAction } from "../../domain/selection-actions";
+import { CONTEXT_MENU_ACTION_LIMIT, DEFAULT_CONTEXT_ACTIONS, DEFAULT_POPUP_ACTIONS, normalizeSelectionActions, POPUP_ACTION_LIMIT, SELECTION_ACTIONS, selectionActionKey, selectionActionLabel, selectionActionUrl, validCustomActionUrl, type CustomSelectionAction, type SelectionAction } from "../../domain/selection-actions";
 import type { SaveExtensionSettings } from "../../hooks/useExtensionSettings";
 import type { CmdkSettings } from "../../types/settings";
 
 type ActionListKey = "selectionPopupActions" | "contextMenuSelectionActions";
-const LISTS: Array<{ key: ActionListKey; title: string; description: string; fallback: readonly SelectionAction[] }> = [
-  { key: "selectionPopupActions", title: "Highlighted text popup", description: "These actions appear above Copy selected text.", fallback: DEFAULT_POPUP_ACTIONS },
-  { key: "contextMenuSelectionActions", title: "Right click menu", description: "These actions appear under Search selected text.", fallback: DEFAULT_CONTEXT_ACTIONS },
+const LISTS: Array<{ key: ActionListKey; title: string; description: string; fallback: readonly SelectionAction[]; limit: number }> = [
+  { key: "selectionPopupActions", title: "Highlighted text popup", description: "These actions appear above Copy selected text.", fallback: DEFAULT_POPUP_ACTIONS, limit: POPUP_ACTION_LIMIT },
+  { key: "contextMenuSelectionActions", title: "Right click menu", description: "These actions appear under Search selected text.", fallback: DEFAULT_CONTEXT_ACTIONS, limit: CONTEXT_MENU_ACTION_LIMIT },
 ];
+const listLimit = (key: ActionListKey) => LISTS.find((list) => list.key === key)?.limit ?? POPUP_ACTION_LIMIT;
 const DEFAULT_ICON = HUGEICON_CATALOG.find(([name]) => name === "search-01") ?? HUGEICON_CATALOG[0];
 
 function CustomActionEditor({ initial, onSave, onCancel }: { initial?: CustomSelectionAction; onSave: (action: CustomSelectionAction) => void; onCancel: () => void }) {
@@ -51,7 +52,7 @@ export function SelectionActionsSettings({ settings, saveSettings }: { settings:
   const [dragged, setDragged] = useState<{ key: ActionListKey; id: string } | null>(null);
   const [editing, setEditing] = useState<{ key: ActionListKey; id?: string; replaceId?: string } | null>(null);
   const update = (key: ActionListKey, actions: SelectionAction[]) => {
-    void saveSettings({ ...settings, contextMenu: { ...settings.contextMenu, [key]: normalizeSelectionActions(actions, []) } });
+    void saveSettings({ ...settings, contextMenu: { ...settings.contextMenu, [key]: normalizeSelectionActions(actions, [], listLimit(key)) } });
   };
   const saveCustom = (key: ActionListKey, actions: SelectionAction[], custom: CustomSelectionAction) => {
     if (!editing || editing.key !== key) return;
@@ -68,9 +69,9 @@ export function SelectionActionsSettings({ settings, saveSettings }: { settings:
   };
   return (
     <section id="selection-actions" className="scroll-mt-20 space-y-5">
-      <div><h2 className="text-2xl font-bold">Selected text actions</h2><p className="text-muted-foreground">Choose up to three actions for each menu. Use each dropdown to change an action, or drag to reorder them.</p></div>
+      <div><h2 className="text-2xl font-bold">Selected text actions</h2><p className="text-muted-foreground">Choose up to three actions for the highlighted text popup and four for the right click menu. Use each dropdown to change an action, or drag to reorder them.</p></div>
       {LISTS.map((list) => {
-        const actions = normalizeSelectionActions(settings.contextMenu?.[list.key], list.fallback);
+        const actions = normalizeSelectionActions(settings.contextMenu?.[list.key], list.fallback, list.limit);
         const available = SELECTION_ACTIONS.filter((candidate) => !actions.some((action) => action === candidate.id));
         const edited = editing?.key === list.key ? actions.find((action) => typeof action !== "string" && action.id === editing.id) : undefined;
         return <div key={list.key} className="rounded-xl border border-border bg-card p-5 shadow-sm">
@@ -107,12 +108,12 @@ export function SelectionActionsSettings({ settings, saveSettings }: { settings:
               <button aria-label={`Remove ${label}`} className="rounded p-1 hover:bg-muted" onClick={() => update(list.key, actions.filter((candidate) => selectionActionKey(candidate) !== id))} type="button"><X size={16} /></button>
             </li>;
           })}</ol>
-          {actions.length < 3 && <div className="mt-3 flex flex-wrap items-center gap-2">
+          {actions.length < list.limit && <div className="mt-3 flex flex-wrap items-center gap-2">
             {available.length > 0 && <select aria-label={`Add action to ${list.title}`} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm sm:w-64" onChange={(event) => { const found = SELECTION_ACTIONS.find((candidate) => candidate.id === event.target.value); if (found) update(list.key, [...actions, found.id]); }} value=""><option value="">Add built-in action...</option>{available.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.label}</option>)}</select>}
             <button className="h-10 rounded-md border border-border px-3 text-sm hover:bg-muted" onClick={() => setEditing({ key: list.key })} type="button">Create custom action</button>
           </div>}
-          {editing?.key === list.key && (actions.length < 3 || edited || editing.replaceId) && <CustomActionEditor initial={typeof edited === "string" ? undefined : edited} key={`${list.key}:${editing.id ?? editing.replaceId ?? "new"}`} onCancel={() => setEditing(null)} onSave={(custom) => saveCustom(list.key, actions, custom)} />}
-          <p className="mt-3 text-xs text-muted-foreground">{actions.length} of 3 selected</p>
+          {editing?.key === list.key && (actions.length < list.limit || edited || editing.replaceId) && <CustomActionEditor initial={typeof edited === "string" ? undefined : edited} key={`${list.key}:${editing.id ?? editing.replaceId ?? "new"}`} onCancel={() => setEditing(null)} onSave={(custom) => saveCustom(list.key, actions, custom)} />}
+          <p className="mt-3 text-xs text-muted-foreground">{actions.length} of {list.limit} selected</p>
         </div>;
       })}
       <p className="text-xs text-muted-foreground">Look up text opens a Google definition search. Ask Gemini copies the selected text and opens Gemini for pasting.</p>

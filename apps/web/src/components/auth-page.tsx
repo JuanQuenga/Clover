@@ -35,7 +35,7 @@ const rise: Variants = {
 };
 
 /**
- * A split page: the dark half shows what Donut does, the light half hosts
+ * A split page: the dark half shows what Clover does, the light half hosts
  * whichever Clerk flow the route needs.
  */
 export function AuthPage({
@@ -58,7 +58,7 @@ export function AuthPage({
 
         <a href="/" className="relative flex w-fit items-center gap-2">
           <img src="/brand/donut.svg" alt="" className="size-8" />
-          <span className="text-sm font-semibold">Donut</span>
+          <span className="text-sm font-semibold">Clover</span>
         </a>
 
         <motion.div
@@ -94,7 +94,7 @@ export function AuthPage({
         </motion.div>
 
         <p className="relative text-xs text-zinc-500">
-          Donut is an independent resale workflow project.
+          Clover is an independent resale workflow project.
         </p>
       </section>
 
@@ -102,7 +102,7 @@ export function AuthPage({
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_45%_at_50%_0%,rgba(16,185,129,0.10),transparent),radial-gradient(ellipse_50%_35%_at_100%_100%,rgba(16,185,129,0.06),transparent)]" />
         <a href="/" className="relative mb-10 flex items-center gap-2 lg:hidden">
           <img src="/brand/donut.svg" alt="" className="size-8" />
-          <span className="text-sm font-semibold">Donut</span>
+          <span className="text-sm font-semibold">Clover</span>
         </a>
         <div className="relative mx-auto w-full max-w-[25rem]">
           {!authConfigured ? (

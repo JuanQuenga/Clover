@@ -12,6 +12,7 @@ import { ConvexError } from "convex/values";
 import { CloudWorkspaceSubscriptions, backgroundClerkClient, getClerkToken, objectFrom } from "./cloud-workspace-subscriptions";
 import { createProfileClerkOffscreenController } from "./profile-clerk-controller";
 import { EXTENSION_SCANNER_SIGNAL_URL } from "../domain/mobile-scanner-signal-url";
+import { isHandbookOffscreenRuntimeMessage, isShopifyAuditOffscreenRuntimeMessage } from "../background/messages";
 
 function serializeLogArg(arg: unknown) {
   if (arg instanceof Error) {
@@ -307,17 +308,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     || message.action === "workspaceOffscreenAcknowledgeCursorDelivery"
     || message.action === "extensionSettingsOffscreenGet"
     || message.action === "extensionSettingsOffscreenSave"
-    || message.action === "shopifyAuditOffscreenStatus"
-    || message.action === "shopifyAuditOffscreenStores"
-    || message.action === "shopifyAuditOffscreenConnect"
-    || message.action === "shopifyAuditOffscreenDisconnect"
-    || message.action === "shopifyAuditOffscreenListYesterday"
-    || message.action === "shopifyAuditOffscreenSearchProducts"
-    || message.action === "shopifyAuditOffscreenProductDetails"
-    || message.action === "shopifyAuditOffscreenHiddenProducts"
-    || message.action === "shopifyAuditOffscreenSetProductHidden"
-    || message.action === "handbookOffscreenList"
-    || message.action === "handbookOffscreenRevealSecret"
+    // Shared with the background's routing, so a new action can't be routed there but dropped here.
+    || isShopifyAuditOffscreenRuntimeMessage(message)
+    || isHandbookOffscreenRuntimeMessage(message)
   ) {
     if (sender.id !== chrome.runtime.id || sender.tab) {
       sendResponse({ success: false, error: "unauthorized_extension_sender" });
@@ -408,6 +401,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return false;
       }
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.getShopifyProductDetails(message.productIds, optionalShop(message.shop)));
+    }
+    if (message.action === "shopifyAuditOffscreenFrontInventory") {
+      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listShopifyFrontInventory(optionalShop(message.shop)));
+    }
+    if (message.action === "shopifyAuditOffscreenSetFrontLocation") {
+      if (typeof message.productId !== "string" || typeof message.variantId !== "string" || typeof message.locationCode !== "string") {
+        sendResponse({ success: false, error: "invalid_shopify_front_location" });
+        return false;
+      }
+      return sendWorkspaceOperation(
+        sendResponse,
+        cloudWorkspaceSubscriptions.setShopifyFrontLocation(
+          message.productId,
+          message.variantId,
+          message.locationCode,
+          optionalShop(message.shop),
+        ),
+      );
     }
     if (message.action === "shopifyAuditOffscreenHiddenProducts") {
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listHiddenShopifyProducts(optionalShop(message.shop)));

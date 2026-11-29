@@ -96,6 +96,25 @@ describe("extension settings sync", () => {
     }
   });
 
+  test("lets the right-click menu hold four actions, including FCC ID search", async () => {
+    const t = convexTest(schema, modules);
+    const alice = asUser(t, "alice");
+    const payload = JSON.stringify({ contextMenu: {
+      selectionPopupActions: ["ebay", "fcc-id", "pricecharting"],
+      contextMenuSelectionActions: ["ebay", "google-upc", "pricecharting", "fcc-id"],
+    } });
+    const saved = await alice.mutation(saveSettings, { payload, expectedRevision: null, expectedSubject: "alice" });
+    expect(saved.payload).toBe(payload);
+
+    await expect(alice.mutation(saveSettings, {
+      payload: JSON.stringify({ contextMenu: {
+        contextMenuSelectionActions: ["ebay", "google-upc", "pricecharting", "fcc-id", "look-up"],
+      } }),
+      expectedRevision: saved.revision,
+      expectedSubject: "alice",
+    })).rejects.toThrow("INVALID_SETTINGS_PAYLOAD");
+  });
+
   test("accepts custom actions in both selection action lists", async () => {
     const t = convexTest(schema, modules);
     const alice = asUser(t, "alice");

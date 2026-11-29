@@ -4,11 +4,12 @@ vi.mock("@vercel/functions", () => ({ next: () => new Response() }));
 
 import middleware, { config } from "../middleware";
 
-describe("Donut account-domain compatibility", () => {
-  it.each(["sign-in", "sign-up", "dashboard", "settings", "handbook", "scanner-results", "clip", "clip.html", "app-sign-in", "app-sign-in.html"])(
-    "keeps %s on the existing trusted auth origin and preserves the query",
-    (path) => {
-      const response = middleware(new Request(`https://donut.juanquenga.com/${path}?code=example&view=photos`));
+describe("Donut and Clover account-domain compatibility", () => {
+  const paths = ["sign-in", "sign-up", "dashboard", "settings", "handbook", "scanner-results", "clip", "clip.html", "app-sign-in", "app-sign-in.html"];
+  it.each(["donut.juanquenga.com", "clover.juanquenga.com"].flatMap((host) => paths.map((path) => [host, path])))(
+    "keeps %s/%s on the existing trusted auth origin and preserves the query",
+    (host, path) => {
+      const response = middleware(new Request(`https://${host}/${path}?code=example&view=photos`));
       expect(response.status).toBe(307);
       expect(response.headers.get("Location")).toBe(`https://voltresale.app/${path}?code=example&view=photos`);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -22,6 +23,9 @@ describe("Donut account-domain compatibility", () => {
     "https://donut.juanquenga.com/privacy",
     "https://donut.juanquenga.com/.well-known/apple-app-site-association",
     "https://donut.juanquenga.com.evil.example/dashboard",
+    "https://clover.juanquenga.com/",
+    "https://clover.juanquenga.com/privacy",
+    "https://clover.juanquenga.com.evil.example/dashboard",
   ])("does not redirect %s", (url) => {
     expect(middleware(new Request(url)).headers.get("Location")).toBeNull();
   });

@@ -30,7 +30,7 @@ describe("cloud scanner workspace guests", () => {
 
   test("public App Clip grants keep legacy QR links for distributed binaries and preserve the API origin", async () => {
     const t = convexTest(schema, modules);
-    const response = await t.withIdentity({ subject: "donut-clip-owner" }).fetch("/api/app-clip/grants/create", {
+    const response = await t.withIdentity({ subject: "clover-clip-owner" }).fetch("/api/app-clip/grants/create", {
       method: "POST",
       headers: { Authorization: "Bearer test", "Content-Type": "application/json", Origin: "https://donut.juanquenga.com" },
       body: JSON.stringify({ label: "Counter" }),

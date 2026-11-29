@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, Calculator, ChevronLeft, ChevronRight, Clipboard, Copy, Download, ExternalLink, Link2, PackageSearch, Search, Settings, Smartphone, Sparkles, TrendingUp } from "lucide-react";
+import { BookOpen, Calculator, ChevronLeft, ChevronRight, Clipboard, Copy, Download, ExternalLink, Link2, PackageSearch, RadioTower, Search, Settings, Smartphone, Sparkles, TrendingUp } from "lucide-react";
 import { ContextMenu, type MenuAction } from "@/src/components/context-menu";
 import { styles } from "@/src/components/context-menu-styles";
 import { DEFAULT_CONTEXT_ACTIONS, selectionActionLabel, type SelectionActionId } from "@/src/domain/selection-actions";
@@ -9,7 +9,7 @@ import { defineScenario } from "../scenario";
 // Mirrors the actions entrypoints/context-menu.tsx builds; only looks matter here.
 const noop = () => {};
 const icons: Record<SelectionActionId, MenuAction["icon"]> = {
-  ebay: PackageSearch, "google-upc": Search, pricecharting: TrendingUp, "google-search": Search,
+  ebay: PackageSearch, "google-upc": Search, "fcc-id": RadioTower, pricecharting: TrendingUp, "google-search": Search,
   "copy-highlight-link": Link2, "look-up": BookOpen, "ask-gemini": Sparkles,
 };
 const selectionActions: MenuAction[] = DEFAULT_CONTEXT_ACTIONS.map((id) => ({

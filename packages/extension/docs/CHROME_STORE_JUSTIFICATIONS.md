@@ -8,11 +8,11 @@
 
 ### cookies
 
-**Justification:** The cookies permission lets Clerk's Sync Host securely share the user's existing Volt sign-in session with the extension. Volt uses it only for authentication and workspace access; it does not inspect unrelated site cookies or use cookies for advertising or browsing tracking.
+**Justification:** The cookies permission lets Clerk's Sync Host securely share the user's existing Clover sign-in session with the extension. Clover uses it only for authentication and workspace access; it does not inspect unrelated site cookies or use cookies for advertising or browsing tracking.
 
 ### alarms
 
-**Justification:** The alarms permission periodically wakes the extension's background service worker for local scanner maintenance: keeping the offscreen document available for reactive workspace synchronization, enforcing legacy free-tier access session limits, and cleaning up expired downloaded scanner photo file references. The offscreen-liveness watchdog performs no network request; it only verifies that Chrome's local offscreen context is running. It does not collect browsing activity or trigger user-facing actions on its own.
+**Justification:** The alarms permission periodically wakes the extension's background service worker for local scanner maintenance: keeping the offscreen document available for reactive workspace synchronization and cleaning up expired downloaded scanner photo file references. The offscreen-liveness watchdog performs no network request; it only verifies that Chrome's local offscreen context is running. It does not collect browsing activity or trigger user-facing actions on its own.
 
 ### bookmarks
 
@@ -36,7 +36,7 @@
 
 ### notifications
 
-**Justification:** The notifications permission is required by Chrome for extension service workers to use the Web Push API. Volt uses Web Push only to wake the background service worker when the paired mobile scanner requests reconnection to a previously authorized Chrome session. The push payload is limited to scanner reconnect metadata and does not display promotional notifications or collect browsing activity.
+**Justification:** The notifications permission is required by Chrome for extension service workers to use the Web Push API. Clover uses Web Push only to wake the background service worker when the paired mobile scanner requests reconnection to a previously authorized Chrome session. The push payload is limited to scanner reconnect metadata and does not display promotional notifications or collect browsing activity.
 
 ### sessions
 
@@ -44,11 +44,11 @@
 
 ### host permissions
 
-**Justification:** Host access powers Volt's selected-text toolbar, UPC highlighter, link previews, and context tools across pages, plus its Shopify and eBay resale helpers. Page content is processed locally unless the user explicitly sends a capture to their private Volt workspace.
+**Justification:** Host access powers Clover's selected-text toolbar, UPC highlighter, link previews, and context tools across pages, plus its Shopify and eBay resale helpers. Page content is processed locally unless the user explicitly sends a capture to their private Clover workspace.
 
 ### offscreen
 
-**Justification:** Volt uses an offscreen document for the DOM-capable background context required by Clerk session synchronization, the reactive Convex connection that syncs the signed-in user's Scanner Results and cursor deliveries, and WebRTC mobile-scanner signaling and connection support under Manifest V3. It is not used to display hidden ads, track browsing, or execute remote code.
+**Justification:** Clover uses an offscreen document for the DOM-capable background context required by Clerk session synchronization, the reactive Convex connection that syncs the signed-in user's Scanner Results and cursor deliveries, and WebRTC mobile-scanner signaling and connection support under Manifest V3. It is not used to display hidden ads, track browsing, or execute remote code.
 
 ### remote code
 
@@ -56,11 +56,11 @@
 
 ### scripting
 
-**Justification:** The scripting permission injects Volt's user-facing resale helpers, including selected-text actions, UPC highlighting and copying, link previews, and supported Shopify and eBay tools. Scripts run locally and only send content when the user explicitly uses a sync or scanner action.
+**Justification:** The scripting permission injects Clover's user-facing resale helpers, including selected-text actions, UPC highlighting and copying, link previews, and supported Shopify and eBay tools. Scripts run locally and only send content when the user explicitly uses a sync or scanner action.
 
 ### sidePanel
 
-**Justification:** The sidePanel permission provides the unified Volt workspace for the Offer Calculator and mobile Scanner results while the user works in other tabs. It keeps pricing and user-initiated capture tools visible without replacing the current page.
+**Justification:** The sidePanel permission provides the unified Clover workspace for the Offer Calculator and mobile Scanner results while the user works in other tabs. It keeps pricing and user-initiated capture tools visible without replacing the current page.
 
 ### storage
 
@@ -72,7 +72,7 @@
 
 ### downloads
 
-**Justification:** The downloads permission saves photos explicitly captured on the signed-in Volt mobile app and synchronized to the user's Volt account workspace into the user's Downloads folder and supports other user-requested exports. Volt does not download files without a user-initiated scanner or export action.
+**Justification:** The downloads permission saves photos explicitly captured on the signed-in Clover mobile app and synchronized to the user's Clover account workspace into the user's Downloads folder and supports other user-requested exports. Clover does not download files without a user-initiated scanner or export action.
 
 ### favicon
 
@@ -84,11 +84,11 @@
 
 ## Single Purpose Description
 
-Volt provides a resale workflow that combines price research, purchase-offer calculation, browser productivity tools, and user-initiated mobile capture of product text, barcodes, notes, and photos.
+Clover provides a resale workflow that combines price research, offer calculation, browser productivity tools, and user-initiated mobile capture of product text, barcodes, notes, and photos.
 
 ## Detailed Description
 
-Volt is a comprehensive browser extension designed to improve productivity and browsing efficiency for resale workflows. It features a command palette for quick access to tabs, bookmarks, history, quick links, search providers, and Mobile Scanner. The optional new-tab page shows recently closed tabs, quick links, and bookmarks, with a search box scoped to resale lookups (PriceCharting, BarcodeLookup, eBay sold prices, Shopify inventory) rather than the open web. The sidepanel hosts Mobile Scanner results and an Offer Calculator, while content scripts add resale-oriented helpers on eBay, Shopify, and pages with UPC codes. The extension is built with performance in mind and respects user privacy by minimizing data collection and processing most functionality locally.
+Clover is a free browser extension designed to improve productivity and browsing efficiency for resale workflows. It features a command palette for quick access to tabs, bookmarks, history, quick links, search providers, and Mobile Scanner. The new-tab page shows recently closed tabs, quick links, and bookmarks, with a search box scoped to resale lookups (PriceCharting, BarcodeLookup, eBay sold prices, Shopify inventory). The sidepanel hosts Mobile Scanner results and an Offer Calculator, while content scripts add resale-oriented helpers on eBay, Shopify, and pages with UPC codes. The extension is built with performance in mind and respects user privacy by minimizing data collection and processing most functionality locally.
 
 The store listing text lives in [CHROME_STORE_LISTING.md](CHROME_STORE_LISTING.md). Keep both in sync with the shipped build — a listing that names a capability the reviewer cannot reproduce is a policy violation.
 
@@ -99,10 +99,10 @@ I certify that this extension's data usage complies with the Chrome Web Store De
 Disclosed handled-data categories:
 
 - Personally identifiable information.
-- Financial and payment information, limited to subscription/access status.
+- Account access metadata (including legacy subscription status for existing accounts; all features are free).
 - Authentication information handled through Clerk.
 - Location information, including IP-derived connection metadata used by hosted services and WebRTC signaling.
 - Web history processed locally for the user-facing command palette and new-tab experience.
 - Website content processed locally or explicitly captured and synchronized by the user.
 
-Privacy policy: <https://voltresale.app/privacy>
+Privacy policy: <https://donut.juanquenga.com/privacy>

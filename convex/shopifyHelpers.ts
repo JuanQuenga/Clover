@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { parseFrontLocation, rewriteSkuForFrontLocation } from "./shopifyFrontLocation";
 
 export const SHOPIFY_API_VERSION = "2026-07";
 export function shopDomain(input: string): string {
@@ -99,6 +100,20 @@ export async function exchangeToken(shop: string, fields: Record<string, string>
   return { access: string(data.access_token), refresh: string(data.refresh_token), expiresAt: Date.now() + data.expires_in * 1000, refreshExpiresAt: Date.now() + data.refresh_token_expires_in * 1000 };
 }
 export async function graphql(shop: string, access: string, query: string, variables: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  return (await graphqlWithCost(shop, access, query, variables)).data;
+}
+/** Shopify's query cost report, used to pace long scans instead of hitting the throttle. */
+export type QueryCost = { requested: number; available: number; restoreRate: number };
+function queryCost(extensions: unknown): QueryCost | null {
+  if (!extensions || typeof extensions !== "object") return null;
+  const cost = (extensions as { cost?: { requestedQueryCost?: unknown; throttleStatus?: { currentlyAvailable?: unknown; restoreRate?: unknown } } }).cost;
+  const requested = cost?.requestedQueryCost;
+  const available = cost?.throttleStatus?.currentlyAvailable;
+  const restoreRate = cost?.throttleStatus?.restoreRate;
+  return typeof requested === "number" && typeof available === "number" && typeof restoreRate === "number" && restoreRate > 0
+    ? { requested, available, restoreRate } : null;
+}
+async function graphqlWithCost(shop: string, access: string, query: string, variables: Record<string, unknown> = {}): Promise<{ data: Record<string, unknown>; cost: QueryCost | null }> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const response = await fetch(`https://${shop}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(20000),
@@ -115,9 +130,20 @@ export async function graphql(shop: string, access: string, query: string, varia
     if (Array.isArray(body.errors) && body.errors.length) {
       const throttled = body.errors.every((error: unknown) => object(object(error).extensions).code === "THROTTLED");
       if (throttled && attempt < 3) { await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt)); continue; }
+      const accessDenied = body.errors.some((error: unknown) => {
+        const record = object(error);
+        const code = record.extensions && typeof record.extensions === "object" ? (record.extensions as { code?: unknown }).code : null;
+        return code === "ACCESS_DENIED" || (typeof record.message === "string" && /access denied/i.test(record.message));
+      });
+      if (accessDenied) {
+        const isWrite = /^\s*mutation\b/i.test(query);
+        throw new ConvexError(isWrite
+          ? "Shopify write access is required. Reconnect your store in Clover settings to grant write_products and write_inventory permissions."
+          : "Shopify could not read the product catalog. Check app permissions.");
+      }
       throw new ConvexError(throttled ? "Shopify is busy. Try again shortly." : "Shopify could not read the product catalog. Check app permissions.");
     }
-    return object(body.data);
+    return { data: object(body.data), cost: queryCost(body.extensions) };
   }
   throw new ConvexError("Shopify request failed.");
 }
@@ -229,7 +255,8 @@ export type ProductDetails = {
   id: string; title: string; status: string; totalInventory: number; url: string;
   images: string[]; currencyCode: string | null; minPrice: string | null; maxPrice: string | null;
   condition: string | null; vendor: string | null; productType: string | null; descriptionHtml: string;
-  variants: { id: string; title: string; sku: string | null; price: string | null }[];
+  /** Every variant; `inventoryQuantity` is null when Shopify doesn't report one. */
+  variants: { id: string; title: string; sku: string | null; price: string | null; inventoryQuantity: number | null }[];
 };
 export const MAX_COMPARE_PRODUCTS = 8;
 const MAX_DESCRIPTION_HTML = 60000;
@@ -246,7 +273,7 @@ export async function fetchProductDetails(shop: string, access: string, ids: str
         media(first: 12) { nodes { preview { image { url } } } }
         priceRangeV2 { minVariantPrice { amount currencyCode } maxVariantPrice { amount currencyCode } }
         conditionMetafield: metafield(namespace: "custom", key: "condition") { value }
-        variants(first: 20) { nodes { id title sku price } }
+        variants(first: 20) { nodes { id title sku price inventoryQuantity } pageInfo { hasNextPage endCursor } }
       }
     }
   }`, { ids });
@@ -272,8 +299,14 @@ export async function fetchProductDetails(shop: string, access: string, ids: str
     const priceRange = product.priceRangeV2 === null || product.priceRangeV2 === undefined ? null : object(product.priceRangeV2);
     const min = moneyAmount(priceRange?.minVariantPrice);
     const max = moneyAmount(priceRange?.maxVariantPrice);
-    const variants = object(product.variants).nodes;
-    if (!Array.isArray(variants)) throw new ConvexError("Shopify returned invalid variants.");
+    const connection = object(product.variants);
+    if (!Array.isArray(connection.nodes)) throw new ConvexError("Shopify returned invalid variants.");
+    let variants: unknown[] = connection.nodes;
+    // Placing an item on a shelf needs every variant, not just the first page.
+    const variantPage = connection.pageInfo === null || connection.pageInfo === undefined ? null : object(connection.pageInfo);
+    if (variantPage?.hasNextPage === true) {
+      variants = [...variants, ...await fetchRemainingVariants(shop, access, id, string(variantPage.endCursor), sleepFor)];
+    }
     const description = product.descriptionHtml;
     products.push({
       id, title: string(product.title), status: string(product.status), totalInventory: inventory,
@@ -288,7 +321,8 @@ export async function fetchProductDetails(shop: string, access: string, ids: str
         const variant = object(item);
         const sku = typeof variant.sku === "string" && variant.sku.trim() ? variant.sku.trim().slice(0, 255) : null;
         const price = typeof variant.price === "string" && /^\d+(?:\.\d+)?$/.test(variant.price) ? variant.price : null;
-        return { id: string(variant.id), title: typeof variant.title === "string" ? variant.title.slice(0, 255) : "", sku, price };
+        const inventoryQuantity = typeof variant.inventoryQuantity === "number" && Number.isSafeInteger(variant.inventoryQuantity) ? variant.inventoryQuantity : null;
+        return { id: string(variant.id), title: typeof variant.title === "string" ? variant.title.slice(0, 255) : "", sku, price, inventoryQuantity };
       }),
     });
   }
@@ -328,4 +362,252 @@ export async function fetchYesterday(shop: string, access: string, range: { date
     cursor = next;
   } while (cursor !== null);
   return { shop, date: range.date, products };
+}
+
+export type FrontItem = {
+  id: string; variantId: string; title: string; status: string; totalInventory: number; url: string;
+  imageUrl: string | null; price: string | null; currencyCode: string | null; condition: string | null;
+  sku: string; locationCode: string; updatedAt: string;
+};
+export type FrontInventory = { shop: string; items: FrontItem[]; truncated: boolean; scannedProducts: number; canWrite: boolean };
+/** Scopes needed to move items between shelves (rewriting variant SKUs). */
+export const FRONT_WRITE_SCOPES = ["write_products", "write_inventory"] as const;
+/** Reads granted scope handles from `currentAppInstallation`; missing data counts as none granted. */
+function grantedScopes(installation: unknown): Set<string> {
+  if (!installation || typeof installation !== "object") return new Set();
+  const scopes = (installation as { accessScopes?: unknown }).accessScopes;
+  if (!Array.isArray(scopes)) return new Set();
+  return new Set(scopes.flatMap(scope => scope && typeof scope === "object" && typeof (scope as { handle?: unknown }).handle === "string" ? [(scope as { handle: string }).handle] : []));
+}
+/** Products scanned per page. Five variants each keeps a page under Shopify's 1,000-point query limit. */
+export const FRONT_PAGE_SIZE = 100;
+const FRONT_VARIANTS = 5;
+/** 5,000 in-stock products, newest updates first. */
+export const MAX_FRONT_PAGES = 50;
+/** More shelf spots than a store floor holds, and keeps the response small. */
+export const MAX_FRONT_ITEMS = 2000;
+const FRONT_DETAIL_BATCH = 100;
+const MAX_THROTTLE_WAIT_MS = 10000;
+
+const sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Waits until Shopify's bucket can afford another request like the last one. */
+async function paceAfter(cost: QueryCost | null, sleep: (ms: number) => Promise<void>) {
+  if (!cost || cost.available >= cost.requested) return;
+  await sleep(Math.min(MAX_THROTTLE_WAIT_MS, Math.ceil((cost.requested - cost.available) / cost.restoreRate * 1000)));
+}
+/** A product's variants past the first page of the scan (rare: most listings have one). */
+async function fetchRemainingVariants(shop: string, access: string, productId: string, after: string, sleep: (ms: number) => Promise<void>): Promise<unknown[]> {
+  const variants: unknown[] = [];
+  let cursor: string | null = after;
+  while (cursor !== null) {
+    const { data, cost } = await graphqlWithCost(shop, access, `query FrontVariants($id: ID!, $cursor: String) {
+      product(id: $id) { variants(first: 100, after: $cursor) { nodes { id title sku price inventoryQuantity } pageInfo { hasNextPage endCursor } } }
+    }`, { id: productId, cursor });
+    if (data.product === null || data.product === undefined) break;
+    const connection = object(object(data.product).variants);
+    if (!Array.isArray(connection.nodes)) throw new ConvexError("Shopify returned invalid variants.");
+    variants.push(...connection.nodes);
+    const info = object(connection.pageInfo);
+    const next = info.hasNextPage === true ? string(info.endCursor) : null;
+    if (next !== null && next === cursor) throw new ConvexError("Shopify pagination did not advance.");
+    cursor = next;
+    await paceAfter(cost, sleep);
+  }
+  return variants;
+}
+function featuredImageUrl(product: Record<string, unknown>): string | null {
+  const media = product.featuredMedia === null || product.featuredMedia === undefined ? null : object(product.featuredMedia);
+  const preview = media?.preview === null || media?.preview === undefined ? null : object(media.preview);
+  const image = preview?.image === null || preview?.image === undefined ? null : object(preview.image);
+  const url = image?.url;
+  return typeof url === "string" && /^https:\/\//i.test(url) ? url : null;
+}
+
+/**
+ * In-stock active products whose variant SKUs end in a front-of-store location.
+ * Scans cheaply first (SKUs only), then loads photos and conditions for matches,
+ * so a large catalog costs a fraction of loading everything.
+ */
+export async function fetchFrontInventory(shop: string, access: string, hiddenIds: ReadonlySet<string> = new Set(), sleep: (ms: number) => Promise<void> = sleepFor): Promise<FrontInventory> {
+  type Candidate = Omit<FrontItem, "imageUrl" | "currencyCode" | "condition"> & { tags: unknown[] };
+  const candidates: Candidate[] = [];
+  const admin = `https://admin.shopify.com/store/${shop.split(".")[0]}/products/`;
+  let cursor: string | null = null;
+  let pages = 0;
+  let scannedProducts = 0;
+  let truncated = false;
+  const seen = new Set<string>();
+  let canWrite = false;
+  do {
+    // The first page also reports granted scopes, so detecting write access costs no extra request.
+    const firstPage = pages === 0;
+    const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventory($cursor: String) {
+      ${firstPage ? "currentAppInstallation { accessScopes { handle } }" : ""}
+      products(first: ${FRONT_PAGE_SIZE}, after: $cursor, query: "status:active inventory_total:>0", sortKey: UPDATED_AT, reverse: true) {
+        nodes { id legacyResourceId title status totalInventory tags updatedAt variants(first: ${FRONT_VARIANTS}) { nodes { id sku price inventoryQuantity } pageInfo { hasNextPage endCursor } } }
+        pageInfo { hasNextPage endCursor }
+      }
+    }`, { cursor });
+    pages++;
+    if (firstPage) {
+      const granted = grantedScopes(data.currentAppInstallation);
+      canWrite = FRONT_WRITE_SCOPES.every(scope => granted.has(scope));
+    }
+    const page = object(data.products);
+    if (!Array.isArray(page.nodes)) throw new ConvexError("Shopify returned an invalid product page.");
+    scan: for (const value of page.nodes) {
+      const product = object(value);
+      const id = string(product.id);
+      const legacyId = string(product.legacyResourceId);
+      if (id !== `gid://shopify/Product/${legacyId}` || !/^\d+$/.test(legacyId)) throw new ConvexError("Shopify returned an invalid product ID.");
+      const inventory = product.totalInventory;
+      if (typeof inventory !== "number" || !Number.isSafeInteger(inventory)) throw new ConvexError("Shopify returned invalid inventory.");
+      const tags = product.tags;
+      if (!Array.isArray(tags)) throw new ConvexError("Shopify returned invalid product tags.");
+      if (seen.has(id)) continue;
+      seen.add(id);
+      scannedProducts++;
+      // Checkout-tagged listings are held for a sale, like in the audit.
+      if (hiddenIds.has(id) || tags.some(tag => typeof tag === "string" && tag.trim().toLowerCase() === "checkout")) continue;
+      const connection = object(product.variants);
+      if (!Array.isArray(connection.nodes)) throw new ConvexError("Shopify returned invalid variants.");
+      let variants: unknown[] = connection.nodes;
+      const variantPage = connection.pageInfo === null || connection.pageInfo === undefined ? null : object(connection.pageInfo);
+      if (variantPage?.hasNextPage === true) {
+        variants = [...variants, ...await fetchRemainingVariants(shop, access, id, string(variantPage.endCursor), sleep)];
+      }
+      for (const item of variants) {
+        const variant = object(item);
+        const sku = typeof variant.sku === "string" ? variant.sku.trim().slice(0, 255) : "";
+        const location = parseFrontLocation(sku);
+        if (!location) continue;
+        const quantity = typeof variant.inventoryQuantity === "number" && Number.isSafeInteger(variant.inventoryQuantity) ? variant.inventoryQuantity : null;
+        // A sold-out variant isn't on the shelf, even when another variant of the product is in stock.
+        if (quantity !== null && quantity <= 0) continue;
+        if (candidates.length >= MAX_FRONT_ITEMS) { truncated = true; break scan; }
+        candidates.push({
+          // Each card shows its own variant's stock; without it, only a single-variant product can use the product total.
+          id, variantId: string(variant.id), title: string(product.title), status: string(product.status), totalInventory: quantity ?? (variants.length === 1 ? inventory : 1),
+          url: `${admin}${legacyId}`, price: typeof variant.price === "string" && /^\d+(?:\.\d+)?$/.test(variant.price) ? variant.price : null,
+          sku, locationCode: location.code, updatedAt: typeof product.updatedAt === "string" ? product.updatedAt : "", tags,
+        });
+      }
+    }
+    const info = object(page.pageInfo);
+    if (typeof info.hasNextPage !== "boolean") throw new ConvexError("Shopify returned invalid pagination.");
+    const next = info.hasNextPage ? string(info.endCursor) : null;
+    if (next !== null && next === cursor) throw new ConvexError("Shopify pagination did not advance.");
+    cursor = next;
+    if (cursor !== null && (pages >= MAX_FRONT_PAGES || truncated)) { truncated = true; break; }
+    if (cursor !== null) await paceAfter(cost, sleep);
+  } while (cursor !== null);
+
+  // Photos, conditions, and the store currency for the matches only.
+  const tagsById = new Map(candidates.map(item => [item.id, item.tags]));
+  const ids = [...tagsById.keys()];
+  const details = new Map<string, { imageUrl: string | null; condition: string | null }>();
+  let currencyCode: string | null = null;
+  for (let start = 0; start < ids.length; start += FRONT_DETAIL_BATCH) {
+    const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventoryDetails($ids: [ID!]!) {
+      shop { currencyCode }
+      nodes(ids: $ids) {
+        ... on Product { id featuredMedia { preview { image { url } } } conditionMetafield: metafield(namespace: "custom", key: "condition") { value } }
+      }
+    }`, { ids: ids.slice(start, start + FRONT_DETAIL_BATCH) });
+    const code = data.shop === null || data.shop === undefined ? null : object(data.shop).currencyCode;
+    if (typeof code === "string" && /^[A-Z]{3}$/.test(code)) currencyCode = code;
+    if (!Array.isArray(data.nodes)) throw new ConvexError("Shopify returned invalid products.");
+    for (const value of data.nodes) {
+      if (value === null) continue;
+      const product = object(value);
+      const id = string(product.id);
+      details.set(id, { imageUrl: featuredImageUrl(product), condition: productCondition({ ...product, tags: tagsById.get(id) ?? [] }) });
+    }
+    if (start + FRONT_DETAIL_BATCH < ids.length) await paceAfter(cost, sleep);
+  }
+  const items = candidates.map(({ tags, ...item }): FrontItem => {
+    const detail = details.get(item.id);
+    return { ...item, imageUrl: detail?.imageUrl ?? null, condition: detail?.condition ?? productCondition({ conditionMetafield: null, tags }), currencyCode: item.price === null ? null : currencyCode };
+  });
+  return { shop, items, truncated, scannedProducts, canWrite };
+}
+
+export type UpdatedFrontLocation = {
+  shop: string;
+  productId: string;
+  variantId: string;
+  sku: string;
+  locationCode: string;
+};
+
+/**
+ * Updates a product variant's SKU in Shopify so its trailing FOH location code
+ * matches `locationCode` (replacing an existing code or appending one).
+ */
+export async function updateVariantFrontLocation(
+  shop: string,
+  access: string,
+  input: { productId: string; variantId: string; locationCode: string },
+): Promise<UpdatedFrontLocation> {
+  if (!/^gid:\/\/shopify\/Product\/\d+$/.test(input.productId)) {
+    throw new ConvexError("Invalid Shopify product.");
+  }
+  if (!/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(input.variantId)) {
+    throw new ConvexError("Invalid Shopify variant.");
+  }
+  const target = parseFrontLocation(input.locationCode);
+  if (!target || target.index !== 0) {
+    throw new ConvexError("Invalid shelf location code.");
+  }
+
+  const readData = await graphql(shop, access, `query ReadVariantSku($id: ID!) {
+    productVariant(id: $id) { id sku product { id } }
+  }`, { id: input.variantId });
+  const variant = readData.productVariant === null || readData.productVariant === undefined
+    ? null
+    : object(readData.productVariant);
+  if (!variant || variant.id !== input.variantId) {
+    throw new ConvexError("Shopify variant was not found.");
+  }
+  const ownerProduct = variant.product === null || variant.product === undefined ? null : object(variant.product);
+  if (ownerProduct?.id !== input.productId) {
+    throw new ConvexError("Variant does not belong to that Shopify product.");
+  }
+  const currentSku = typeof variant.sku === "string" ? variant.sku : "";
+  const nextSku = rewriteSkuForFrontLocation(currentSku, target.code);
+
+  const writeData = await graphql(shop, access, `mutation SetVariantFrontSku($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+    productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+      productVariants { id sku }
+      userErrors { field message }
+    }
+  }`, {
+    productId: input.productId,
+    variants: [{ id: input.variantId, inventoryItem: { sku: nextSku } }],
+  });
+
+  const payload = object(writeData.productVariantsBulkUpdate);
+  const userErrors = Array.isArray(payload.userErrors) ? payload.userErrors : [];
+  if (userErrors.length > 0) {
+    const first = object(userErrors[0]);
+    throw new ConvexError(typeof first.message === "string" && first.message.trim()
+      ? first.message.trim()
+      : "Shopify could not update that SKU.");
+  }
+  const updatedList = Array.isArray(payload.productVariants) ? payload.productVariants : [];
+  const updated = updatedList
+    .map((entry) => object(entry))
+    .find((entry) => entry.id === input.variantId);
+  // Report only what Shopify confirms it saved.
+  if (!updated || typeof updated.sku !== "string") {
+    throw new ConvexError("Shopify didn't confirm the SKU change. Refresh to check where the item is.");
+  }
+  const savedSku = updated.sku.trim();
+  return {
+    shop,
+    productId: input.productId,
+    variantId: input.variantId,
+    sku: savedSku,
+    locationCode: target.code,
+  };
 }

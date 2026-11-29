@@ -174,6 +174,8 @@ const SHOPIFY_AUDIT_OFFSCREEN_ACTIONS = new Set([
   "shopifyAuditOffscreenListYesterday",
   "shopifyAuditOffscreenSearchProducts",
   "shopifyAuditOffscreenProductDetails",
+  "shopifyAuditOffscreenFrontInventory",
+  "shopifyAuditOffscreenSetFrontLocation",
   "shopifyAuditOffscreenHiddenProducts",
   "shopifyAuditOffscreenSetProductHidden",
 ]);
