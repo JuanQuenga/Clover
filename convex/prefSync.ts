@@ -7,7 +7,9 @@ import { connectionFor } from "./shopifyStore";
  * Settings the extension keeps in chrome.storage.local, synced so they follow
  * the user (toolbar name and icon) or the store (Retail locations and layout)
  * to every computer. Values are the extension's own JSON; it validates them
- * when applying. The latest edit wins, by when it was made.
+ * when applying. The latest edit wins: a live edit is timed here, so a
+ * computer whose clock runs behind can't lose it; an edit saved offline
+ * keeps the time it was made.
  */
 
 /** A store's layout lists every shelved product's variant ID; 2,000 of them fit easily. */
@@ -27,10 +29,10 @@ function checkValue(value: string, limit: number) {
   }
 }
 
-/** A computer whose clock runs ahead can't make its edits win over later ones. */
-function editTime(editedAt: number): number {
+/** Live edits are timed now; an offline edit's time is capped, so a clock running ahead can't make it win over later ones. */
+function editTime(editedAt: number, live: boolean | undefined): number {
   if (!Number.isFinite(editedAt) || editedAt <= 0) throw new ConvexError("This setting couldn't be synced.");
-  return Math.min(editedAt, Date.now());
+  return live ? Date.now() : Math.min(editedAt, Date.now());
 }
 
 async function connectedShop(ctx: QueryCtx, input: string) {
@@ -61,13 +63,13 @@ export const getRetailPrefs = query({
 
 /** Saves one part of a store's Retail setup unless a later edit is already saved; returns what's saved. */
 export const setRetailPref = mutation({
-  args: { shop: v.string(), field: retailField, value: v.string(), editedAt: v.number() },
+  args: { shop: v.string(), field: retailField, value: v.string(), editedAt: v.number(), live: v.optional(v.boolean()) },
   returns: syncedValue,
   handler: async (ctx, args) => {
     const access = await connectedShop(ctx, args.shop);
     if (!access) throw new ConvexError(`${shopDomain(args.shop)} isn't connected to Clover. Connect it in Clover settings.`);
     checkValue(args.value, MAX_RETAIL_PREF_BYTES);
-    const editedAt = editTime(args.editedAt);
+    const editedAt = editTime(args.editedAt, args.live);
     const row = await retailRow(ctx, access.shop, args.field);
     if (row && row.editedAt >= editedAt) return { value: row.value, editedAt: row.editedAt };
     if (row) await ctx.db.patch(row._id, { value: args.value, editedAt, updatedBy: access.owner });
@@ -97,11 +99,11 @@ export const getBrandPref = query({
 
 /** Saves the account's toolbar name and icon unless a later edit is already saved; returns what's saved. */
 export const setBrandPref = mutation({
-  args: { value: v.string(), editedAt: v.number() },
+  args: { value: v.string(), editedAt: v.number(), live: v.optional(v.boolean()) },
   returns: syncedValue,
   handler: async (ctx, args) => {
     checkValue(args.value, MAX_BRAND_PREF_BYTES);
-    const editedAt = editTime(args.editedAt);
+    const editedAt = editTime(args.editedAt, args.live);
     const { owner, row } = await brandRow(ctx);
     if (row && row.editedAt >= editedAt) return { value: row.value, editedAt: row.editedAt };
     if (row) await ctx.db.patch(row._id, { value: args.value, editedAt });

@@ -1,9 +1,9 @@
 import { chromeLocalKeyValueStorage, createWorkspaceStore } from "./workspace-store.ts";
+import { ACTIVE_CLERK_SUBJECT_KEY } from "./active-account.ts";
 import { hydrateWorkspaceReplica, resetWorkspaceHydration } from "./workspace-hydration.ts";
 import { normalizeWorkspaceSnapshot } from "./workspace-snapshot.ts";
 
 export const ACTIVE_WORKSPACE_KEY = "volt.cloudScanner.activeWorkspace.v1";
-const ACTIVE_CLERK_SUBJECT_KEY = "volt.cloudScanner.activeClerkSubject.v1";
 
 const WORKSPACE_SYNC_LOCK = "volt.cloudScanner.workspaceSync";
 

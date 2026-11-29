@@ -2,33 +2,45 @@ import { describe, expect, test } from "vitest";
 import { EXTENSION_BRAND_STORAGE_KEY } from "../domain/extension-brand";
 import { SHOPIFY_FLOOR_LAYOUT_KEY, SHOPIFY_FLOOR_LOCATIONS_KEY } from "../domain/front-of-store";
 import { SHOPIFY_ACTIVE_SHOP_KEY } from "../domain/shopify-audit";
-import { createPrefSyncController, PREF_SYNC_PULL_INTERVAL_MS } from "./pref-sync-controller";
+import { ACTIVE_CLERK_SUBJECT_KEY } from "../cloud-scanner/active-account";
+import { createPrefSyncController, PREF_SYNC_BACKUP_KEY, PREF_SYNC_PULL_INTERVAL_MS } from "./pref-sync-controller";
 
 const shop = "example-store.myshopify.com";
 type Synced = { value: string; editedAt: number };
 type Listener = (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void;
 
-/** The backend: last edit wins, by when it was made. */
-function fakeServer() {
+/** The backend: last edit wins; live edits are timed by its own clock. */
+function fakeServer(clock = { now: 1_000 }) {
   const brand = new Map<string, Synced>();
   const retail = new Map<string, Synced>();
   let online = true;
-  const save = (map: Map<string, Synced>, key: string, value: string, editedAt: number) => {
+  let brandGate: Promise<void> | null = null;
+  const state = { account: "alice" };
+  const save = (map: Map<string, Synced>, key: string, message: Record<string, unknown>) => {
+    const editedAt = message.live === true ? clock.now : Math.min(message.editedAt as number, clock.now);
     const row = map.get(key);
-    if (!row || row.editedAt < editedAt) map.set(key, { value, editedAt });
+    if (!row || row.editedAt < editedAt) map.set(key, { value: message.value as string, editedAt });
     return map.get(key);
   };
   return {
-    brand, retail,
+    brand, retail, clock, state,
     setOnline(value: boolean) { online = value; },
+    /** Holds brand reads until the returned function is called. */
+    holdBrandReads() { let release!: () => void; brandGate = new Promise((resolve) => { release = resolve; }); return () => { brandGate = null; release(); }; },
     async handle(message: Record<string, unknown>) {
       if (!online) return { success: false, error: "offline" };
-      const account = "alice";
+      const account = state.account;
       switch (message.action) {
-        case "prefSyncOffscreenGetBrand": return { success: true, value: brand.get(account) ?? null };
-        case "prefSyncOffscreenSetBrand": return { success: true, value: save(brand, account, message.value as string, message.editedAt as number) };
+        case "prefSyncOffscreenGetBrand": {
+          const synced = brand.get(account) ?? null;
+          if (brandGate) await brandGate;
+          return { success: true, value: { account, synced } };
+        }
+        case "prefSyncOffscreenSetBrand":
+          if (message.account !== undefined && message.account !== account) return { success: false, error: "Clover account changed." };
+          return { success: true, value: { account, synced: save(brand, account, message) } };
         case "prefSyncOffscreenGetRetail": return { success: true, value: { layout: retail.get(`${message.shop}:layout`) ?? null, locations: retail.get(`${message.shop}:locations`) ?? null } };
-        case "prefSyncOffscreenSetRetail": return { success: true, value: save(retail, `${message.shop}:${message.field}`, message.value as string, message.editedAt as number) };
+        case "prefSyncOffscreenSetRetail": return { success: true, value: save(retail, `${message.shop}:${message.field}`, message) };
         default: return { success: false, error: "unknown" };
       }
     },
@@ -101,11 +113,13 @@ describe("pref sync", () => {
     await b.controller.pull({ shop });
     await b.settle();
     expect(b.data[SHOPIFY_FLOOR_LOCATIONS_KEY]).toEqual({ [shop]: locations });
+    // The setup it replaced is kept.
+    expect(b.data[PREF_SYNC_BACKUP_KEY]).toMatchObject({ [`locations:${shop}`]: { json: JSON.stringify([{ id: "C1", name: "Old", shelves: 2 }]) } });
   });
 
   test("an edit made offline is pushed on the next pull, unless a later edit won", async () => {
-    const server = fakeServer();
     const clock = { now: 1_000 };
+    const server = fakeServer(clock);
     const a = computer(server, {}, clock);
     server.setOnline(false);
     await a.chromeApi.storage.local.set({ [EXTENSION_BRAND_STORAGE_KEY]: { name: "Shop Tools", iconPreset: "volt" } });
@@ -146,5 +160,60 @@ describe("pref sync", () => {
     expect(a.sent.filter((message) => message.action === "prefSyncOffscreenGetBrand")).toHaveLength(1);
     await a.controller.pull({ force: true });
     expect(a.sent.filter((message) => message.action === "prefSyncOffscreenGetBrand")).toHaveLength(2);
+  });
+
+  test("a pull that crosses a local edit doesn't undo it", async () => {
+    const server = fakeServer();
+    server.brand.set("alice", { value: JSON.stringify({ name: "Old", iconPreset: "volt" }), editedAt: 500 });
+    const a = computer(server, { [ACTIVE_CLERK_SUBJECT_KEY]: "alice", [EXTENSION_BRAND_STORAGE_KEY]: { name: "Old", iconPreset: "volt" } });
+    await a.controller.pull({ force: true });
+    const release = server.holdBrandReads();
+    const pulling = a.controller.pull({ force: true });
+    server.clock.now = 2_000;
+    await a.chromeApi.storage.local.set({ [EXTENSION_BRAND_STORAGE_KEY]: { name: "New", iconPreset: "donut" } });
+    await a.settle();
+    release();
+    await pulling;
+    await a.settle();
+    expect(a.data[EXTENSION_BRAND_STORAGE_KEY]).toMatchObject({ name: "New" });
+    expect(JSON.parse(server.brand.get("alice")!.value)).toMatchObject({ name: "New" });
+  });
+
+  test("a computer whose clock runs behind still saves its edits", async () => {
+    const server = fakeServer({ now: 100_000 });
+    server.retail.set(`${shop}:layout`, { value: JSON.stringify(layout(["S1"])), editedAt: 90_000 });
+    const a = computer(server, { [SHOPIFY_FLOOR_LAYOUT_KEY]: { [shop]: layout(["S1"]) } }, { now: 1_000 });
+    await a.controller.pull({ shop });
+    await a.chromeApi.storage.local.set({ [SHOPIFY_FLOOR_LAYOUT_KEY]: { [shop]: layout(["D1", "S1"]) } });
+    await a.settle();
+    expect(JSON.parse(server.retail.get(`${shop}:layout`)!.value)).toEqual(layout(["D1", "S1"]));
+    expect(a.data[SHOPIFY_FLOOR_LAYOUT_KEY]).toEqual({ [shop]: layout(["D1", "S1"]) });
+  });
+
+  test("after another account signs in, its own brand replaces the last one's, and unsent edits are dropped", async () => {
+    const server = fakeServer();
+    const a = computer(server, { [ACTIVE_CLERK_SUBJECT_KEY]: "alice" });
+    await a.chromeApi.storage.local.set({ [EXTENSION_BRAND_STORAGE_KEY]: { name: "Alice Tools", iconPreset: "volt" } });
+    await a.settle();
+    server.setOnline(false);
+    await a.chromeApi.storage.local.set({ [EXTENSION_BRAND_STORAGE_KEY]: { name: "Alice Offline", iconPreset: "volt" } });
+    await a.settle();
+
+    // Bob signs in on the same Chrome profile; he has no brand saved.
+    server.setOnline(true);
+    server.state.account = "bob";
+    await a.chromeApi.storage.local.set({ [ACTIVE_CLERK_SUBJECT_KEY]: "bob" });
+    await a.controller.pull({ force: true });
+    await a.settle();
+    expect(server.brand.has("bob")).toBe(false);
+    expect(JSON.parse(server.brand.get("alice")!.value)).toMatchObject({ name: "Alice Tools" });
+    expect(a.data[EXTENSION_BRAND_STORAGE_KEY]).toBeUndefined();
+
+    // Alice signs back in: her saved brand comes back.
+    server.state.account = "alice";
+    await a.chromeApi.storage.local.set({ [ACTIVE_CLERK_SUBJECT_KEY]: "alice" });
+    await a.controller.pull({ force: true });
+    await a.settle();
+    expect(a.data[EXTENSION_BRAND_STORAGE_KEY]).toMatchObject({ name: "Alice Tools" });
   });
 });

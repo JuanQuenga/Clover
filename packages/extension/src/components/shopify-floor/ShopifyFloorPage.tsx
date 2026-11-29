@@ -181,7 +181,7 @@ export function ShopifyFloorPage() {
   // Save each fresh scan (and the moves made on it) for the next visit.
   useEffect(() => {
     if (state.kind !== "ready" || state.cached) return;
-    const timer = window.setTimeout(() => void writeFloorCache({ inventory: state.inventory, loadedAt: state.loadedAt }), 400);
+    const timer = window.setTimeout(() => void writeFloorCache({ inventory: state.inventory, loadedAt: state.loadedAt }), 1000);
     return () => window.clearTimeout(timer);
   }, [state]);
 

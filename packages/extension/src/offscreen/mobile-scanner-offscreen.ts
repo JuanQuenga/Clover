@@ -433,7 +433,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: false, error: "invalid_synced_pref" });
         return false;
       }
-      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.setRetailPref(message.shop, message.field, message.value, message.editedAt));
+      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.setRetailPref(message.shop, message.field, message.value, message.editedAt, message.live === true));
     }
     if (message.action === "prefSyncOffscreenGetBrand") {
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.getBrandPref());
@@ -443,7 +443,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: false, error: "invalid_synced_pref" });
         return false;
       }
-      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.setBrandPref(message.value, message.editedAt));
+      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.setBrandPref(message.value, message.editedAt, message.live === true, typeof message.account === "string" && message.account ? message.account : undefined));
     }
     if (message.action === "shopifyAuditOffscreenHiddenProducts") {
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listHiddenShopifyProducts(optionalShop(message.shop)));

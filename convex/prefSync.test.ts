@@ -8,7 +8,7 @@ const modules = import.meta.glob("./**/*.ts");
 const shop = "example-store.myshopify.com";
 type Synced = { value: string; editedAt: number };
 const getRetail = makeFunctionReference<"query", { shop: string }, { layout: Synced | null; locations: Synced | null } | null>("prefSync:getRetailPrefs");
-const setRetail = makeFunctionReference<"mutation", { shop: string; field: "layout" | "locations"; value: string; editedAt: number }, Synced>("prefSync:setRetailPref");
+const setRetail = makeFunctionReference<"mutation", { shop: string; field: "layout" | "locations"; value: string; editedAt: number; live?: boolean }, Synced>("prefSync:setRetailPref");
 const getBrand = makeFunctionReference<"query", Record<string, never>, Synced | null>("prefSync:getBrandPref");
 const setBrand = makeFunctionReference<"mutation", { value: string; editedAt: number }, Synced>("prefSync:setBrandPref");
 const redactShop = makeFunctionReference<"mutation", { shop: string }, null>("shopifyCompliance:redactShop");
@@ -49,6 +49,9 @@ describe("synced Retail setup", () => {
       expect(await bob.mutation(setRetail, { shop, field: "locations", value: "[2]", editedAt: 99_999_999 })).toEqual({ value: "[2]", editedAt: 10_000 });
       vi.setSystemTime(11_000);
       expect(await alice.mutation(setRetail, { shop, field: "locations", value: "[3]", editedAt: 10_500 })).toEqual({ value: "[3]", editedAt: 10_500 });
+      // A live edit is timed by the server, so a computer whose clock runs behind still wins.
+      vi.setSystemTime(12_000);
+      expect(await bob.mutation(setRetail, { shop, field: "locations", value: "[4]", editedAt: 1_000, live: true })).toEqual({ value: "[4]", editedAt: 12_000 });
     } finally {
       vi.useRealTimers();
     }

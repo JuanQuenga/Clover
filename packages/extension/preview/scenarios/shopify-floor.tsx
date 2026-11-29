@@ -1,6 +1,7 @@
 import { ShopifyFloorPage } from "@/src/components/shopify-floor/ShopifyFloorPage";
 import { parseFrontLocation, rewriteSkuForFrontLocation, type FrontItem } from "@/src/domain/front-of-store";
 import { shop, shopifyStatus } from "../fixtures/shopify";
+import { ACTIVE_CLERK_SUBJECT_KEY } from "@/src/cloud-scanner/active-account";
 import { floorCacheKey } from "@/src/shopify-floor/floor-cache";
 import { waitFor } from "../dom";
 import { defineScenario } from "../scenario";
@@ -135,9 +136,11 @@ export default defineScenario({
       ? {
         local: {
           shopifyActiveShop: shop,
+          [ACTIVE_CLERK_SUBJECT_KEY]: "user_preview",
           [floorCacheKey(shop)]: {
             inventory: { shop, items: initialItems, truncated: false, scannedProducts: 412, canWrite: !readOnly },
             loadedAt: Date.now() - 20 * 60 * 1000,
+            account: "user_preview",
           },
         },
       }
