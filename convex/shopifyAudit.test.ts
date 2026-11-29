@@ -68,7 +68,7 @@ describe("Shopify authorization and account isolation", () => {
     const result = new URL(started.url);
     expect(result.hostname).toBe(shop);
     expect(result.searchParams.get("redirect_uri")).toBe("https://example.convex.site/api/shopify/callback");
-    expect(result.searchParams.get("scope")).toBe("read_products");
+    expect(result.searchParams.get("scope")).toBe("read_products,write_products,write_inventory");
     expect(result.searchParams.get("state")).toMatch(/^[a-f0-9]{64}$/);
     expect(started.browserCookie).toEqual({ url: "https://example.convex.site/api/shopify/callback", name: "volt_shopify_oauth", value: expect.stringMatching(/^[a-f0-9]{64}$/) });
   });

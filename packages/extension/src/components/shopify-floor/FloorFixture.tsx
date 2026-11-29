@@ -1,29 +1,37 @@
-import { ArrowUpRight, Check, ImageOff, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, ImageOff, Loader2, Lock, Plus } from "lucide-react";
 import {
   FIXTURES,
-  floorCheckKey,
-  floorCheckProgress,
+  floorValue,
   parseFrontLocation,
-  type FloorCheckMark,
-  type FloorCheckMarks,
+  type FixtureNudge,
   type FloorRow,
   type FloorUnit,
   type FrontItem,
 } from "../../domain/front-of-store";
 import { formatMoney } from "../shopify-compare/CompareColumn";
 
-/** Browse the floor, walk it checking items off, or pick items to compare. */
-export type FloorMode = "browse" | "check" | "compare";
-
-type ItemActions = {
-  mode: FloorMode;
-  marks: FloorCheckMarks;
-  selected: readonly string[];
-  onToggleMark: (item: FrontItem, mark: FloorCheckMark) => void;
-  onToggleSelect: (item: FrontItem) => void;
+type FixtureHandlers = {
+  /** This fixture is lifted and following the pointer; its slot shows a drop placeholder. */
+  reordering?: boolean;
+  /** The product being dragged; its card stays in place, invisible, holding its slot. */
+  draggingVariantId: string | null;
+  /** Another shelf the dragged product will move to (rewriting its SKU) if dropped now. */
+  dropTargetCode: string | null;
+  /** Another shelf under the dragged product that it can't move to: the store hasn't granted write access. */
+  blockedTargetCode?: string | null;
+  savingVariantIds: ReadonlySet<string>;
+  /** Pointer down on a product card; dragging starts once the pointer moves a few px. */
+  onItemPointerDown: (item: FrontItem, event: React.PointerEvent<HTMLElement>) => void;
+  onAddToShelf: (code: string) => void;
+  /** Pointer down anywhere on the header; reordering starts once the pointer moves a few px. */
+  onReorderPointerDown?: (unitId: string, event: React.PointerEvent<HTMLElement>) => void;
+  /** Arrow keys on the header's (visually hidden) move button. */
+  onMoveFixture?: (unitId: string, direction: FixtureNudge) => void;
 };
 
-/** The SKU with its location suffix set apart, e.g. IP13-<mark>S1R1</mark>. */
+const ARROW_NUDGES: Record<string, FixtureNudge> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+
+/** The SKU, with its trailing FOH location code split out so it never truncates, e.g. IP13-<mark>S1R1</mark>. */
 export function FloorSku({ sku }: { sku: string }) {
   const location = parseFrontLocation(sku);
   const value = sku.trim();
@@ -36,112 +44,302 @@ export function FloorSku({ sku }: { sku: string }) {
   );
 }
 
-/** Photo first, so staff can spot the item on the shelf; price and condition sit on the photo. */
-export function FloorItemCard({ item, mode, marks, selected, onToggleMark, onToggleSelect }: ItemActions & { item: FrontItem }) {
-  // Marks belong to the floor check; elsewhere they'd blur which items are picked.
-  const mark = mode === "check" ? marks[floorCheckKey(item)] : undefined;
-  const picked = selected.includes(item.id);
+/*
+ * Store photos are square studio shots; the photo frame is usually wider. The
+ * space beside the photo is painted with the photo's own backdrop color,
+ * sampled from its left and right edge pixels, so the backdrop simply extends
+ * edge to edge: no bars, nothing cropped. Samples are cached per image URL.
+ */
+const backdrops = new Map<string, { left: string; right: string }>();
+
+/** Shopify's CDN allows cross-origin reads, so its pixels can be sampled; other hosts keep the neutral fill. */
+function readableImage(url: string): boolean {
+  try {
+    return new URL(url).hostname === "cdn.shopify.com";
+  } catch {
+    return false;
+  }
+}
+
+function backdropStyle(url: string | null): React.CSSProperties | undefined {
+  const sample = url ? backdrops.get(url) : undefined;
+  return sample ? { ["--edge-left" as string]: sample.left, ["--edge-right" as string]: sample.right } : undefined;
+}
+
+function averageColor(data: Uint8ClampedArray): string {
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  const pixels = data.length / 4;
+  for (let index = 0; index < data.length; index += 4) {
+    red += data[index];
+    green += data[index + 1];
+    blue += data[index + 2];
+  }
+  return `rgb(${Math.round(red / pixels)} ${Math.round(green / pixels)} ${Math.round(blue / pixels)})`;
+}
+
+function applyBackdrop(img: HTMLImageElement) {
+  const url = img.currentSrc || img.src;
+  let sample = backdrops.get(url);
+  if (!sample) {
+    if (!readableImage(url)) return;
+    try {
+      const size = 32;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) return;
+      context.drawImage(img, 0, 0, size, size);
+      sample = {
+        left: averageColor(context.getImageData(0, 0, 2, size).data),
+        right: averageColor(context.getImageData(size - 2, 0, 2, size).data),
+      };
+      backdrops.set(url, sample);
+    } catch {
+      return; // Unreadable after all (no CORS): keep the neutral fill.
+    }
+  }
+  const frame = img.parentElement;
+  frame?.style.setProperty("--edge-left", sample.left);
+  frame?.style.setProperty("--edge-right", sample.right);
+}
+
+/**
+ * Shelf item card (the whole card drags: press and move): an unobstructed product photo, then
+ * the title, a price line (price, quantity, condition), and the SKU.
+ */
+export function FloorItemCard({
+  item,
+  dragging,
+  saving,
+  onPointerDown,
+}: {
+  item: FrontItem;
+  dragging: boolean;
+  saving: boolean;
+  onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
+}) {
   const price = formatMoney(item.price, item.currencyCode);
-  const classes = ["floor-item", mark ? `is-${mark}` : "", mode === "compare" && picked ? "is-picked" : ""].filter(Boolean).join(" ");
+  const classes = [
+    "floor-item",
+    dragging ? "is-dragging" : "",
+    saving ? "is-saving" : "",
+  ].filter(Boolean).join(" ");
+
   return (
-    <article aria-label={item.title} className={classes}>
-      <div className="floor-item-photo">
+    <article
+      aria-label={item.title}
+      className={classes}
+      data-variant={item.variantId}
+      onPointerDown={saving ? undefined : onPointerDown}
+    >
+      <div className="floor-item-photo" style={backdropStyle(item.imageUrl)}>
         {item.imageUrl
-          ? <img alt="" loading="lazy" src={item.imageUrl} />
-          : <span className="floor-item-no-photo"><ImageOff aria-hidden="true" size={22} />No photo</span>}
-        {mark && (
-          <span className={`floor-item-mark is-${mark}`} title={mark === "verified" ? "On shelf" : "Missing or moved"}>
-            {mark === "verified" ? <Check aria-hidden="true" size={13} /> : <TriangleAlert aria-hidden="true" size={13} />}
+          ? (
+            <img
+              alt=""
+              crossOrigin={readableImage(item.imageUrl) ? "anonymous" : undefined}
+              draggable={false}
+              loading="lazy"
+              onLoad={(event) => applyBackdrop(event.currentTarget)}
+              src={item.imageUrl}
+            />
+          )
+          : <span className="floor-item-no-photo"><ImageOff aria-hidden="true" size={18} /></span>}
+        <a
+          aria-label={`Open ${item.title} in Shopify`}
+          className="floor-item-open"
+          draggable={false}
+          href={item.url}
+          rel="noreferrer"
+          target="_blank"
+          title="Open in Shopify admin"
+        >
+          <ArrowUpRight aria-hidden="true" size={13} />
+        </a>
+        {saving && (
+          <span aria-label="Updating SKU in Shopify" className="floor-item-saving">
+            <Loader2 aria-hidden="true" className="is-spinning" size={16} />
           </span>
         )}
-        <div className="floor-item-actions">
-          {mode === "compare" && (
-            <label className="floor-item-pick" title={picked ? "Remove from compare" : "Add to compare"}>
-              <input aria-label={`Compare ${item.title}`} checked={picked} onChange={() => onToggleSelect(item)} type="checkbox" />
-              <span aria-hidden="true"><Check size={14} /></span>
-            </label>
-          )}
-          <a aria-label={`Open ${item.title} in Shopify`} className="floor-item-open" href={item.url} rel="noreferrer" target="_blank" title="Open in Shopify admin">
-            <ArrowUpRight aria-hidden="true" size={14} />
-          </a>
-        </div>
-        <div className="floor-item-badges">
-          {price && <span className="floor-item-price">{price}{item.totalInventory > 1 && <small> ×{item.totalInventory}</small>}</span>}
-          {item.condition && <span className="floor-item-condition">{item.condition}</span>}
-        </div>
       </div>
       <div className="floor-item-body">
         <h4 title={item.title}>{item.title}</h4>
+        {(price || item.condition) && (
+          <div className="floor-item-meta">
+            {price && (
+              <span className="floor-item-price">
+                {price}
+                {item.totalInventory > 1 && <small> ×{item.totalInventory}</small>}
+              </span>
+            )}
+            {item.condition && (
+              <span className="floor-item-condition" title={item.condition}>
+                {item.condition.replace(/^Used\s*-\s*/i, "")}
+              </span>
+            )}
+          </div>
+        )}
         <FloorSku sku={item.sku} />
       </div>
-      {mode === "check" && (
-        <div className="floor-item-check" role="group" aria-label={`Floor check for ${item.title}`}>
-          <button aria-pressed={mark === "verified"} className="is-verify" onClick={() => onToggleMark(item, "verified")} type="button">
-            <Check aria-hidden="true" size={13} /> On shelf
-          </button>
-          <button aria-pressed={mark === "missing"} className="is-flag" onClick={() => onToggleMark(item, "missing")} type="button">
-            <TriangleAlert aria-hidden="true" size={13} /> Missing
-          </button>
-        </div>
-      )}
     </article>
   );
 }
 
-function shelfLabel(row: FloorRow, shelfCount: number): string {
+function shelfHint(row: FloorRow, shelfCount: number): string {
   if (row.row === 1) return "Top";
   if (row.row === shelfCount) return "Bottom";
-  return `Shelf ${row.row}`;
+  return `Row ${row.row}`;
 }
 
 /**
- * One shelf rack or display case, its tiers stacked top (R1) to bottom.
- * `complete` means every shelf is shown, so an empty one really is empty.
+ * One location lane (shelf rack or display case): its header (the drag handle
+ * for reordering lanes) and its shelves, top to bottom, each one unwrapped row
+ * of cards.
  */
-export function FloorFixture({ unit, complete, ...actions }: ItemActions & { unit: FloorUnit; complete: boolean }) {
+export function FloorFixture({
+  unit,
+  complete,
+  reordering = false,
+  draggingVariantId,
+  dropTargetCode,
+  blockedTargetCode = null,
+  savingVariantIds,
+  onItemPointerDown,
+  onAddToShelf,
+  onReorderPointerDown,
+  onMoveFixture,
+}: FixtureHandlers & { unit: FloorUnit; complete: boolean }) {
   const fixture = FIXTURES[unit.type];
   const isCase = unit.type === "D" || unit.type === "C";
-  const items = unit.rows.flatMap((row) => row.items);
-  const unitProgress = floorCheckProgress(items, actions.marks);
+  const unitItems = unit.rows.flatMap((row) => row.items);
+  const subtotal = floorValue(unitItems);
+  const unitClasses = [
+    "floor-unit",
+    isCase ? "is-case" : "is-rack",
+    `is-type-${unit.type.toLowerCase()}`,
+    reordering ? "is-reordering" : "",
+  ].filter(Boolean).join(" ");
+
   return (
     <section
-      aria-label={`${fixture.name} ${unit.id}`}
-      className={`floor-unit ${isCase ? "is-case" : "is-rack"} is-type-${unit.type.toLowerCase()}`}
+      aria-label={`${unit.name} ${unit.id}`}
+      className={unitClasses}
+      data-unit={unit.id}
     >
-      <header className="floor-unit-header">
-        <span className="floor-unit-id">{unit.id}</span>
-        <div>
-          <h3>{fixture.name}</h3>
-          <p>
-            {unit.shelfCount} shelves · {items.length} {items.length === 1 ? "item" : "items"}
-            {actions.mode === "check" && items.length > 0 && <> · {unitProgress.checked}/{unitProgress.total} checked</>}
-          </p>
+      <div className="floor-unit-inner">
+        <header
+          className={`floor-unit-header${onReorderPointerDown ? " is-reorderable" : ""}`}
+          onPointerDown={onReorderPointerDown ? (event) => onReorderPointerDown(unit.id, event) : undefined}
+        >
+          <div className="floor-unit-title">
+            {onMoveFixture && (
+              // The header itself is the drag handle; this keeps moving keyboard-accessible without a visible grip.
+              <button
+                aria-label={`Move ${unit.id}: drag the header, or use arrow keys`}
+                className="floor-unit-move"
+                onKeyDown={(event) => {
+                  const direction = ARROW_NUDGES[event.key];
+                  if (!direction) return;
+                  event.preventDefault();
+                  onMoveFixture(unit.id, direction);
+                }}
+                type="button"
+              />
+            )}
+            <span className="floor-unit-id">{unit.id}</span>
+            <h3 title={unit.name === fixture.name ? undefined : `${unit.name} · ${fixture.name}`}>{unit.name}</h3>
+            {!unit.configured && (
+              <span className="floor-unit-unlisted" title="Holds items in Shopify but isn't in Settings → Retail locations">
+                Not in settings
+              </span>
+            )}
+          </div>
+          {subtotal.amount > 0 && (
+            <span className="floor-unit-value" title={`${unitItems.length} items across ${unit.shelfCount} shelves`}>
+              {formatMoney(subtotal.amount.toFixed(2), subtotal.currencyCode)}
+            </span>
+          )}
+        </header>
+
+        <div className="floor-unit-rows">
+          {unit.rows.map((row) => {
+            const isOver = dropTargetCode === row.code;
+            const isBlocked = !isOver && blockedTargetCode === row.code;
+            const isEmpty = row.items.length === 0;
+            const rowClasses = [
+              "floor-tier",
+              isEmpty ? "is-empty" : "",
+              isOver ? "is-drop-target" : "",
+              isBlocked ? "is-drop-blocked" : "",
+            ].filter(Boolean).join(" ");
+
+            return (
+              <div
+                className={rowClasses}
+                data-shelf={row.code}
+                key={row.code}
+              >
+                {/* Shelf label: a slim vertical strip with the code, the item count, and add. */}
+                <div className="floor-tier-head">
+                  <span className="floor-tier-code" title={`${row.code} · ${shelfHint(row, unit.shelfCount)}`}>{row.code}</span>
+                  <div className="floor-tier-right">
+                    <button
+                      aria-label={`Add inventory item to ${row.code}`}
+                      className="floor-tier-add"
+                      onClick={() => onAddToShelf(row.code)}
+                      title={`Add item to ${row.code}`}
+                      type="button"
+                    >
+                      <Plus aria-hidden="true" size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                {isEmpty ? (
+                  <button
+                    className="floor-tier-empty"
+                    onClick={() => onAddToShelf(row.code)}
+                    type="button"
+                  >
+                    {isOver
+                      ? `Drop here to move to ${row.code}`
+                      : complete
+                        ? "Empty — drop item or click to place"
+                        : "No matches"}
+                  </button>
+                ) : (
+                  <div className="floor-tier-strip">
+                    {row.items.map((item) => (
+                      <FloorItemCard
+                        dragging={draggingVariantId === item.variantId}
+                        item={item}
+                        key={`${item.variantId}@${row.code}`}
+                        onPointerDown={(event) => onItemPointerDown(item, event)}
+                        saving={savingVariantIds.has(item.variantId)}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {isBlocked && (
+                  <div className="floor-tier-blocked" role="status">
+                    <span className="floor-tier-blocked-pill">
+                      <Lock aria-hidden="true" size={13} strokeWidth={2.4} />
+                      <span>
+                        <strong>Write access required</strong>
+                        <small>Reconnect Shopify to move items</small>
+                      </span>
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-      </header>
-      <div className="floor-unit-frame">
-        {unit.rows.map((row) => {
-          const progress = floorCheckProgress(row.items, actions.marks);
-          return (
-            <div className={`floor-tier${row.items.length ? "" : " is-empty"}`} key={row.code}>
-              <div className="floor-tier-label">
-                <span className="floor-tier-code">{row.code}</span>
-                <span className="floor-tier-name">{shelfLabel(row, unit.shelfCount)}</span>
-                <span className="floor-tier-count">
-                  {actions.mode === "check" && row.items.length > 0
-                    ? `${progress.checked}/${progress.total}${progress.missing ? ` · ${progress.missing} missing` : ""}`
-                    : row.items.length}
-                </span>
-              </div>
-              <div className="floor-tier-shelf">
-                {row.items.length
-                  ? row.items.map((item) => <FloorItemCard item={item} key={`${item.variantId}@${row.code}`} {...actions} />)
-                  : <span className="floor-tier-empty">{complete ? "Empty shelf" : "No matches"}</span>}
-              </div>
-            </div>
-          );
-        })}
       </div>
-      {isCase && <div aria-hidden="true" className="floor-unit-base" />}
     </section>
   );
 }

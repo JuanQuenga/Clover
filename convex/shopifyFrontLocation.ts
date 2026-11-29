@@ -32,3 +32,29 @@ export function parseFrontLocation(sku: string | null | undefined): FrontLocatio
   const index = value.length - match[0].replace(/^[\s\-_.\/#:|,;]/, "").length;
   return { code: `${type}${unit}R${row}`, type, unit, row, unitId: `${type}${unit}`, index };
 }
+
+/**
+ * Rewrites the trailing front-of-house location code on a SKU, or appends one
+ * (with `-`) if the item is not currently shelved in FOH.
+ */
+export function rewriteSkuForFrontLocation(
+  sku: string | null | undefined,
+  targetLocationCode: string,
+): string {
+  const target = parseFrontLocation(targetLocationCode);
+  if (!target || target.index !== 0) {
+    throw new Error(`Invalid front-of-house location code: ${targetLocationCode}`);
+  }
+  const value = typeof sku === "string" ? sku.trim() : "";
+  if (!value) return target.code;
+  const existing = parseFrontLocation(value);
+  const next = existing
+    ? `${value.slice(0, existing.index)}${target.code}`
+    : /[\s\-_.\/#:|,;]$/.test(value)
+      ? `${value}${target.code}`
+      : `${value}-${target.code}`;
+  if (next.length > 255) {
+    throw new Error("Updated SKU exceeds Shopify's 255-character limit.");
+  }
+  return next;
+}

@@ -3,7 +3,7 @@ import { makeFunctionReference } from "convex/server";
 import { action, mutation, query, type ActionCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { connectionFor, MAX_HIDDEN_PRODUCTS, MAX_SHOPIFY_STORES, removeConnection } from "./shopifyStore";
-import { auditRange, decryptToken, encryptToken, exchangeToken, fetchFrontInventory, fetchProductDetails, fetchSearchProducts, fetchYesterday, MAX_COMPARE_PRODUCTS, nonce, nonceHash, productSearchQuery, requiredEnv, shopDomain, storeAad, type FrontInventory, type Product, type ProductDetails, type SearchProduct } from "./shopifyHelpers";
+import { auditRange, decryptToken, encryptToken, exchangeToken, fetchFrontInventory, fetchProductDetails, fetchSearchProducts, fetchYesterday, MAX_COMPARE_PRODUCTS, nonce, nonceHash, productSearchQuery, requiredEnv, shopDomain, storeAad, updateVariantFrontLocation, type FrontInventory, type Product, type ProductDetails, type SearchProduct, type UpdatedFrontLocation } from "./shopifyHelpers";
 
 const begin = makeFunctionReference<"mutation", { ownerTokenIdentifier: string; shop: string; state: string; browserNonceHash: string }, null>("shopifyStore:begin");
 const read = makeFunctionReference<"query", { ownerTokenIdentifier: string; shop?: string }, Doc<"shopifyStores"> | null>("shopifyStore:read");
@@ -27,7 +27,7 @@ export const startConnect = action({
     const browserNonce = nonce();
     await ctx.runMutation(begin, { ownerTokenIdentifier: identity.tokenIdentifier, shop, state, browserNonceHash: await nonceHash(browserNonce) });
     const url = new URL(`https://${shop}/admin/oauth/authorize`);
-    url.search = new URLSearchParams({ client_id: clientId, scope: "read_products", redirect_uri: callback, state }).toString();
+    url.search = new URLSearchParams({ client_id: clientId, scope: "read_products,write_products,write_inventory", redirect_uri: callback, state }).toString();
     return { url: url.href, browserCookie: { url: callback, name: "volt_shopify_oauth", value: browserNonce } };
   },
 });
@@ -116,6 +116,7 @@ export const listFrontInventory = action({
     shop: v.string(),
     truncated: v.boolean(),
     scannedProducts: v.number(),
+    canWrite: v.boolean(),
     items: v.array(v.object({
       id: v.string(), variantId: v.string(), title: v.string(), status: v.string(), totalInventory: v.number(), url: v.string(),
       imageUrl: v.union(v.string(), v.null()), price: v.union(v.string(), v.null()), currencyCode: v.union(v.string(), v.null()),
@@ -126,6 +127,29 @@ export const listFrontInventory = action({
     const hidden = new Set(await ctx.runQuery(hiddenProductIds, { ownerTokenIdentifier: owner, shop }));
     return fetchFrontInventory(shop, access, hidden);
   }),
+});
+/** Moves or places a product variant on a front-of-house shelf by updating its SKU suffix in Shopify. */
+export const setFrontItemLocation = action({
+  args: {
+    productId: v.string(),
+    variantId: v.string(),
+    locationCode: v.string(),
+    shop: v.optional(v.string()),
+  },
+  returns: v.object({
+    shop: v.string(),
+    productId: v.string(),
+    variantId: v.string(),
+    sku: v.string(),
+    locationCode: v.string(),
+  }),
+  handler: async (ctx, args): Promise<UpdatedFrontLocation> => withShopifyAccess(ctx, args.shop, (shop, access) =>
+    updateVariantFrontLocation(shop, access, {
+      productId: args.productId,
+      variantId: args.variantId,
+      locationCode: args.locationCode,
+    }),
+  ),
 });
 export const listHiddenProducts = query({
   args: { shop: v.optional(v.string()) }, returns: v.array(v.object({ id: v.string(), title: v.string() })),

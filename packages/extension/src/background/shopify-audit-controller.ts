@@ -19,6 +19,8 @@ type ShopifyMessage = {
   query?: unknown;
   productId?: unknown;
   productIds?: unknown;
+  variantId?: unknown;
+  locationCode?: unknown;
   title?: unknown;
   hidden?: unknown;
   days?: unknown;
@@ -235,7 +237,7 @@ export function createShopifyAuditController({
     const message = rawMessage as ShopifyMessage;
     if (![
       "shopifyAuditStatus", "shopifyAuditConnect", "shopifyAuditDisconnect", "shopifyAuditOpenYesterday", "shopifyAuditListYesterday", "shopifyAuditSearchProducts",
-      "shopifyAuditProductDetails", "shopifyAuditFrontInventory", "shopifyAuditHiddenProducts", "shopifyAuditSetProductHidden",
+      "shopifyAuditProductDetails", "shopifyAuditFrontInventory", "shopifyAuditSetFrontLocation", "shopifyAuditHiddenProducts", "shopifyAuditSetProductHidden",
     ].includes(String(message.action))) return false;
     if (!isTrustedExtensionPageSender(sender, extensionId, ["/options.html", "/newtab.html", "/shopify-compare.html", "/shopify-floor.html", "/sidepanel.html"])) {
       sendResponse({ success: false, error: "unauthorized_extension_sender" });
@@ -301,6 +303,19 @@ export function createShopifyAuditController({
         }
         case "shopifyAuditFrontInventory":
           return forward("shopifyAuditOffscreenFrontInventory", await storeFor(message));
+        case "shopifyAuditSetFrontLocation": {
+          if (typeof message.productId !== "string" || !/^gid:\/\/shopify\/Product\/\d+$/.test(message.productId)
+            || typeof message.variantId !== "string" || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(message.variantId)
+            || typeof message.locationCode !== "string" || !/^[SFDC][1-9]\d?R[1-9]\d?$/i.test(message.locationCode.trim())) {
+            throw new Error("Invalid shelf move request.");
+          }
+          return forward("shopifyAuditOffscreenSetFrontLocation", {
+            productId: message.productId,
+            variantId: message.variantId,
+            locationCode: message.locationCode.trim().toUpperCase(),
+            ...await storeFor(message),
+          });
+        }
         case "shopifyAuditHiddenProducts":
           return forward("shopifyAuditOffscreenHiddenProducts", await storeFor(message));
         case "shopifyAuditSetProductHidden": {

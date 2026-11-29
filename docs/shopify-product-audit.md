@@ -10,7 +10,7 @@ Clover Resale has a product audit inside Shopify Admin. After installation, the 
 
 ## App configuration
 
-The checked-in `shopify.app.toml` configures the existing public **Volt Resale** app with `read_products`, an embedded app URL of `https://donut.juanquenga.com/shopify`, the legacy extension OAuth callback URLs, and production privacy and uninstall webhooks. The app is intended for limited App Store visibility: merchants install from a direct link after Shopify approval.
+The checked-in `shopify.app.toml` configures the existing public **Volt Resale** app with `read_products`, `write_products` and `write_inventory` (the write scopes let the Retail page rewrite the location code at the end of a SKU when staff move an item), an embedded app URL of `https://donut.juanquenga.com/shopify`, the legacy extension OAuth callback URLs, and production privacy and uninstall webhooks. The app is intended for limited App Store visibility: merchants install from a direct link after Shopify approval.
 
 | Webhook topic | Production endpoint |
 | --- | --- |

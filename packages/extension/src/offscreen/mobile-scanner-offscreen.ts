@@ -413,6 +413,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.action === "shopifyAuditOffscreenFrontInventory") {
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listShopifyFrontInventory(optionalShop(message.shop)));
     }
+    if (message.action === "shopifyAuditOffscreenSetFrontLocation") {
+      if (typeof message.productId !== "string" || typeof message.variantId !== "string" || typeof message.locationCode !== "string") {
+        sendResponse({ success: false, error: "invalid_shopify_front_location" });
+        return false;
+      }
+      return sendWorkspaceOperation(
+        sendResponse,
+        cloudWorkspaceSubscriptions.setShopifyFrontLocation(
+          message.productId,
+          message.variantId,
+          message.locationCode,
+          optionalShop(message.shop),
+        ),
+      );
+    }
     if (message.action === "shopifyAuditOffscreenHiddenProducts") {
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listHiddenShopifyProducts(optionalShop(message.shop)));
     }

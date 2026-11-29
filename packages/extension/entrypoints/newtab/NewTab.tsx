@@ -192,11 +192,11 @@ export default function NewTab() {
               type="button"
               className="newtab-settings-button newtab-audit-button"
               onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("/shopify-floor.html"), active: true })}
-              aria-label="Open the front of store floor map"
-              data-tooltip="Shelves and display cases"
+              aria-label="Open Retail inventory"
+              data-tooltip="Retail shelves and display cases"
             >
               <Store aria-hidden="true" />
-              <span>Floor</span>
+              <span>Retail</span>
             </button>
             <button
               type="button"

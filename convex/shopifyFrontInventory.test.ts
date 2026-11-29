@@ -2,8 +2,8 @@ import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "./schema";
-import { parseFrontLocation } from "./shopifyFrontLocation";
-import { encryptToken, fetchFrontInventory, MAX_FRONT_ITEMS, MAX_FRONT_PAGES, storeAad, type FrontInventory } from "./shopifyHelpers";
+import { parseFrontLocation, rewriteSkuForFrontLocation } from "./shopifyFrontLocation";
+import { encryptToken, fetchFrontInventory, MAX_FRONT_ITEMS, MAX_FRONT_PAGES, storeAad, updateVariantFrontLocation, type FrontInventory } from "./shopifyHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 const shop = "example-store.myshopify.com";
@@ -20,9 +20,14 @@ function node(id: string, variants: Variant[], extra: Record<string, unknown> = 
   };
 }
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
-const page = (nodes: unknown[], next: string | null, extensions?: unknown) => json({
-  data: { products: { nodes, pageInfo: { hasNextPage: next !== null, endCursor: next } } }, ...(extensions ? { extensions } : {}),
+const page = (nodes: unknown[], next: string | null, extensions?: unknown, scopes?: string[]) => json({
+  data: {
+    ...(scopes ? { currentAppInstallation: { accessScopes: scopes.map(handle => ({ handle })) } } : {}),
+    products: { nodes, pageInfo: { hasNextPage: next !== null, endCursor: next } },
+  },
+  ...(extensions ? { extensions } : {}),
 });
+const ALL_SCOPES = ["read_products", "write_products", "write_inventory"];
 const detail = (id: string, extra: Record<string, unknown> = {}) => ({
   id: `gid://shopify/Product/${id}`, featuredMedia: { preview: { image: { url: `https://cdn.shopify.com/${id}.jpg` } } }, conditionMetafield: null, ...extra,
 });
@@ -45,7 +50,17 @@ describe("front-of-store SKU locations", () => {
     expect(parseFrontLocation("10042F1R3")).toMatchObject({ code: "F1R3", type: "F", index: 5 });
     expect(parseFrontLocation(" ipad/s12r3 ")).toMatchObject({ code: "S12R3", unit: 12, row: 3, index: 5 });
     expect(parseFrontLocation("S1R2")).toMatchObject({ code: "S1R2", index: 0 });
+    expect(parseFrontLocation("IP13-s1R1")).toMatchObject({ code: "S1R1", type: "S", unit: 1, row: 1, index: 5 });
     expect(parseFrontLocation("X-D01R04")).toMatchObject({ code: "D1R4", index: 2 });
+  });
+  test("rewrites or appends trailing shelf codes cleanly", () => {
+    expect(rewriteSkuForFrontLocation("IP13-128-s1R1", "D1R2")).toBe("IP13-128-D1R2");
+    expect(rewriteSkuForFrontLocation("10042F1R1", "c2r2")).toBe("10042C2R2");
+    expect(rewriteSkuForFrontLocation("S1R1", "D1R4")).toBe("D1R4");
+    expect(rewriteSkuForFrontLocation("PS5-SLIM-001", "S1R2")).toBe("PS5-SLIM-001-S1R2");
+    expect(rewriteSkuForFrontLocation("PS5-SLIM-", "S1R2")).toBe("PS5-SLIM-S1R2");
+    expect(rewriteSkuForFrontLocation("", "C1R1")).toBe("C1R1");
+    expect(() => rewriteSkuForFrontLocation("ABC", "BAD")).toThrow("Invalid front-of-house location code");
   });
   test("ignores codes inside words, missing parts, zeros, and other letters", () => {
     for (const sku of [null, undefined, "", "IPHONE-13", "CLASS1R1", "S1R1-USED", "S1-R1", "SR1", "S1R", "X1R1", "S0R1", "S1R0", "D100R1", "PROCASES1R1"]) {
@@ -62,7 +77,7 @@ describe("front-of-store inventory scan", () => {
         node("2", [{ sku: "CASE-77" }]),
         node("3", [{ sku: "WATCH D1R4" }], { tags: ["Checkout"] }),
         node("4", [{ sku: "TV-C2R2" }]),
-      ], "cursor-1"))
+      ], "cursor-1", undefined, ALL_SCOPES))
       .mockResolvedValueOnce(page([
         node("5", [{ sku: "10042F1R3", price: null }, { sku: "10042-S2R1", price: "20.00" }], { tags: ["condition: Used - Good"] }),
         node("1", [{ sku: "IP13-S1R1" }]),
@@ -70,7 +85,7 @@ describe("front-of-store inventory scan", () => {
       .mockResolvedValueOnce(details([detail("1", { conditionMetafield: { value: "Like New" } }), detail("5", { featuredMedia: null })]));
     vi.stubGlobal("fetch", mock);
     const result = await fetchFrontInventory(shop, "access", new Set(["gid://shopify/Product/4"]), noSleep);
-    expect(result).toMatchObject({ shop, truncated: false, scannedProducts: 5 });
+    expect(result).toMatchObject({ shop, truncated: false, scannedProducts: 5, canWrite: true });
     expect(result.items.map(item => [item.id, item.sku, item.locationCode])).toEqual([
       ["gid://shopify/Product/1", "IP13-S1R1", "S1R1"],
       ["gid://shopify/Product/5", "10042F1R3", "F1R3"],
@@ -88,6 +103,9 @@ describe("front-of-store inventory scan", () => {
     const first = body(mock, 0);
     expect(first.query).toContain('query: "status:active inventory_total:>0", sortKey: UPDATED_AT, reverse: true');
     expect(first.variables).toEqual({ cursor: null });
+    // Granted scopes ride along on the first page only.
+    expect(first.query).toContain("currentAppInstallation { accessScopes { handle } }");
+    expect(body(mock, 1).query).not.toContain("currentAppInstallation");
     expect(body(mock, 1).variables).toEqual({ cursor: "cursor-1" });
     // Photos and conditions are loaded only for the matches.
     expect(body(mock, 2).variables).toEqual({ ids: ["gid://shopify/Product/1", "gid://shopify/Product/5"] });
@@ -96,8 +114,26 @@ describe("front-of-store inventory scan", () => {
   test("skips the detail request when nothing is shelved", async () => {
     const mock = vi.fn<typeof fetch>().mockResolvedValueOnce(page([node("1", [{ sku: "PLAIN" }, { sku: null }])], null));
     vi.stubGlobal("fetch", mock);
-    expect(await fetchFrontInventory(shop, "access", new Set(), noSleep)).toEqual({ shop, items: [], truncated: false, scannedProducts: 1 });
+    expect(await fetchFrontInventory(shop, "access", new Set(), noSleep)).toEqual({ shop, items: [], truncated: false, scannedProducts: 1, canWrite: false });
     expect(mock).toHaveBeenCalledTimes(1);
+  });
+
+  test("reports write access only when both write_products and write_inventory are granted", async () => {
+    const scan = async (scopes: string[] | undefined) => {
+      const mock = vi.fn<typeof fetch>().mockResolvedValueOnce(page([node("1", [{ sku: "PLAIN" }])], null, undefined, scopes));
+      vi.stubGlobal("fetch", mock);
+      const result = await fetchFrontInventory(shop, "access", new Set(), noSleep);
+      // Detected on the first scan page even when nothing is shelved: no extra request.
+      expect(mock).toHaveBeenCalledTimes(1);
+      return result.canWrite;
+    };
+    expect(await scan(ALL_SCOPES)).toBe(true);
+    expect(await scan(["write_products", "write_inventory"])).toBe(true);
+    expect(await scan(["read_products"])).toBe(false);
+    expect(await scan(["read_products", "write_products"])).toBe(false);
+    expect(await scan(["read_products", "write_inventory"])).toBe(false);
+    expect(await scan([])).toBe(false);
+    expect(await scan(undefined)).toBe(false);
   });
 
   test("stops at the page cap and reports that more products remain", async () => {
@@ -169,10 +205,51 @@ describe("front-of-store inventory scan", () => {
       const { variables } = JSON.parse(String(init?.body)) as { variables: { ids?: string[] } };
       return variables.ids
         ? details(variables.ids.map(id => detail(id.split("/").pop() ?? "")))
-        : page([node("1", [{ sku: "A-D1R1" }]), node("2", [{ sku: "B-D1R2" }])], null);
+        : page([node("1", [{ sku: "A-D1R1" }]), node("2", [{ sku: "B-D1R2" }])], null, undefined, ["read_products", "write_products"]);
     }));
     const result = await alice.action(listFront, { shop });
     expect(result.items.map(item => item.locationCode)).toEqual(["D1R1"]);
+    expect(result.canWrite).toBe(false);
     expect(JSON.stringify(result)).not.toContain("private-");
+  });
+
+  test("updateVariantFrontLocation rewrites the SKU in Shopify and surfaces missing write_products access clearly", async () => {
+    const mock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({
+        data: { productVariant: { id: "gid://shopify/ProductVariant/10", sku: "IP13-128-s1R1", product: { id: "gid://shopify/Product/1" } } },
+      }))
+      .mockResolvedValueOnce(json({
+        data: { productVariantsBulkUpdate: { productVariants: [{ id: "gid://shopify/ProductVariant/10", sku: "IP13-128-D1R2" }], userErrors: [] } },
+      }));
+    vi.stubGlobal("fetch", mock);
+    const updated = await updateVariantFrontLocation(shop, "access", {
+      productId: "gid://shopify/Product/1",
+      variantId: "gid://shopify/ProductVariant/10",
+      locationCode: "d1r2",
+    });
+    expect(updated).toEqual({
+      shop,
+      productId: "gid://shopify/Product/1",
+      variantId: "gid://shopify/ProductVariant/10",
+      sku: "IP13-128-D1R2",
+      locationCode: "D1R2",
+    });
+    expect(body(mock, 1).variables).toEqual({
+      productId: "gid://shopify/Product/1",
+      variants: [{ id: "gid://shopify/ProductVariant/10", inventoryItem: { sku: "IP13-128-D1R2" } }],
+    });
+
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({
+        data: { productVariant: { id: "gid://shopify/ProductVariant/10", sku: "PLAIN-SKU", product: { id: "gid://shopify/Product/1" } } },
+      }))
+      .mockResolvedValueOnce(json({
+        errors: [{ message: "Access denied for productVariantsBulkUpdate field.", extensions: { code: "ACCESS_DENIED" } }],
+      })));
+    await expect(updateVariantFrontLocation(shop, "access", {
+      productId: "gid://shopify/Product/1",
+      variantId: "gid://shopify/ProductVariant/10",
+      locationCode: "S1R1",
+    })).rejects.toThrow(/Reconnect your store.*write_products and write_inventory/);
   });
 });

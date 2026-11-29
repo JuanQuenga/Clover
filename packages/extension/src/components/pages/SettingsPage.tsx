@@ -9,12 +9,14 @@ import {
   MousePointerClick,
   Images,
   BadgeAlert,
+  MapPin,
   Palette,
 } from "lucide-react";
 import { BookmarkFoldersSettings } from "@/src/components/settings/BookmarkFoldersSettings";
 import { BrandingSettings } from "@/src/components/settings/BrandingSettings";
 import { CsvCacheSettings } from "@/src/components/settings/CsvCacheSettings";
 import { FeatureTogglesSettings } from "@/src/components/settings/FeatureTogglesSettings";
+import { FloorLocationsSettings } from "@/src/components/settings/FloorLocationsSettings";
 import { SelectionActionsSettings } from "@/src/components/settings/SelectionActionsSettings";
 import { ShopifyAuditSettings } from "@/src/components/settings/ShopifyAuditSettings";
 import { TopOffersSettings } from "@/src/components/settings/TopOffersSettings";
@@ -30,6 +32,7 @@ const NAV_ITEMS = [
   { href: "#contextmenu", icon: MousePointerClick, label: "Context Menu" },
   { href: "#selection-actions", icon: MousePointerClick, label: "Selected text actions" },
   { href: "#shopify-audit", icon: ClipboardCheck, label: "Shopify product audit" },
+  { href: "#front-of-house", icon: MapPin, label: "Retail locations" },
   { href: "#mobilephotos", icon: Images, label: "Mobile Photos" },
   { href: "#csvlinks", icon: Link2, label: "Quick Links" },
   { href: "#topoffers", icon: Calculator, label: "Offer Calculator" },
@@ -142,6 +145,7 @@ export default function SettingsPage() {
           />
           <SelectionActionsSettings settings={settings} saveSettings={saveSettings} />
           <ShopifyAuditSettings />
+          <FloorLocationsSettings />
           <BookmarkFoldersSettings
             settings={settings}
             saveSettings={saveSettings}

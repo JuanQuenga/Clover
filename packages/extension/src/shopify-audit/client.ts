@@ -116,10 +116,11 @@ export async function getShopifyProductDetails(productIds: string[], requestedSh
 export async function listShopifyFrontInventory(requestedShop?: string): Promise<FrontInventory> {
   const value = await send("shopifyAuditFrontInventory", forShop(requestedShop));
   if (!value || typeof value !== "object") throw new Error("Shopify returned an invalid floor inventory.");
-  const result = value as { shop?: unknown; items?: unknown; truncated?: unknown; scannedProducts?: unknown };
+  const result = value as { shop?: unknown; items?: unknown; truncated?: unknown; scannedProducts?: unknown; canWrite?: unknown };
   const shop = result.shop;
   if (typeof shop !== "string" || normalizeShopifyShopInput(shop) !== shop || (requestedShop && shop !== requestedShop)
     || typeof result.truncated !== "boolean" || typeof result.scannedProducts !== "number" || !Number.isInteger(result.scannedProducts)
+    || (result.canWrite !== undefined && typeof result.canWrite !== "boolean")
     || !Array.isArray(result.items) || result.items.length > MAX_FRONT_ITEMS) {
     throw new Error("Shopify returned an invalid floor inventory.");
   }
@@ -145,7 +146,41 @@ export async function listShopifyFrontInventory(requestedShop?: string): Promise
       sku: item.sku, locationCode: item.locationCode, updatedAt: item.updatedAt,
     };
   });
-  return { shop, items, truncated: result.truncated, scannedProducts: result.scannedProducts };
+  // Servers from before scope detection don't send canWrite; let Shopify decide on save as before.
+  return { shop, items, truncated: result.truncated, scannedProducts: result.scannedProducts, canWrite: result.canWrite ?? true };
+}
+
+export type UpdatedFrontLocation = {
+  shop: string;
+  productId: string;
+  variantId: string;
+  sku: string;
+  locationCode: string;
+};
+
+/** Moves or places a product variant on a front-of-house shelf by updating its SKU in Shopify. */
+export async function setShopifyFrontLocation(
+  input: { productId: string; variantId: string; locationCode: string },
+  requestedShop?: string,
+): Promise<UpdatedFrontLocation> {
+  const value = await send("shopifyAuditSetFrontLocation", { ...input, ...forShop(requestedShop) });
+  if (!value || typeof value !== "object") throw new Error("Shopify returned an invalid shelf update.");
+  const result = value as Partial<UpdatedFrontLocation>;
+  if (typeof result.shop !== "string" || normalizeShopifyShopInput(result.shop) !== result.shop
+    || (requestedShop && result.shop !== requestedShop)
+    || result.productId !== input.productId
+    || result.variantId !== input.variantId
+    || typeof result.sku !== "string" || result.sku.length > 255
+    || typeof result.locationCode !== "string" || parseFrontLocation(result.sku)?.code !== result.locationCode) {
+    throw new Error("Shopify returned an invalid shelf update.");
+  }
+  return {
+    shop: result.shop,
+    productId: result.productId,
+    variantId: result.variantId,
+    sku: result.sku,
+    locationCode: result.locationCode,
+  };
 }
 
 export async function searchShopifyProducts(query: string, shop?: string): Promise<ShopifySearchResult> {

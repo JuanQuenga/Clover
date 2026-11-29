@@ -56,6 +56,11 @@ const shopifyProductDetailsReference = makeFunctionReference<
 const shopifyListFrontInventoryReference = makeFunctionReference<
   "action", { shop?: string }, FrontInventory
 >("shopifyAudit:listFrontInventory");
+const shopifySetFrontLocationReference = makeFunctionReference<
+  "action",
+  { productId: string; variantId: string; locationCode: string; shop?: string },
+  { shop: string; productId: string; variantId: string; sku: string; locationCode: string }
+>("shopifyAudit:setFrontItemLocation");
 const shopifyListHiddenProductsReference = makeFunctionReference<
   "query", { shop?: string }, Array<{ id: string; title: string }>
 >("shopifyAudit:listHiddenProducts");
@@ -607,8 +612,13 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async listShopifyFrontInventory(shop?: string) {
-    await this.requireSignedIn("Sign in to Clover before loading the front of store.");
+    await this.requireSignedIn("Sign in to Clover before loading Retail.");
     return this.client.action(shopifyListFrontInventoryReference, forShop(shop));
+  }
+
+  async setShopifyFrontLocation(productId: string, variantId: string, locationCode: string, shop?: string) {
+    await this.requireSignedIn("Sign in to Clover before updating shelf locations.");
+    return this.client.action(shopifySetFrontLocationReference, { productId, variantId, locationCode, ...forShop(shop) });
   }
 
   async listHiddenShopifyProducts(shop?: string) {
