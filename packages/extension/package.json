@@ -2,7 +2,7 @@
   "name": "@volt/extension",
   "description": "A versatile Chrome extension with command palette, mobile scanner pairing, and multi-provider search capabilities.",
   "private": true,
-  "version": "1.0.87",
+  "version": "1.0.88",
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "scripts": {
