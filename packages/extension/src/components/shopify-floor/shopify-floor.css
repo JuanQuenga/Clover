@@ -1132,34 +1132,43 @@ body {
   padding: 7px 10px 7px 12px;
 }
 
-/* Loading skeleton & empty/error states */
-.floor-lanes > .floor-unit-skeleton {
-  flex: 0 0 min(380px, 80vw);
-  min-height: 60vh;
+/* Loading: real lanes with placeholder cards the size of real ones */
+.floor-item.is-skeleton {
+  pointer-events: none;
+  cursor: default;
 }
 
-.floor-unit-skeleton {
-  min-height: 200px;
-  padding: 14px;
-  background: var(--foh-surface);
-  border: 1px solid var(--foh-border);
-  border-radius: 13px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.floor-unit-skeleton span {
-  display: block;
-  height: 56px;
-  border-radius: 9px;
+.floor-item.is-skeleton .floor-item-photo,
+.floor-skeleton-text {
   background: var(--foh-surface-sub);
   animation: floor-pulse 1.4s ease-in-out infinite;
 }
 
-.floor-unit-skeleton span:first-child {
-  height: 28px;
-  width: 45%;
+/* Sample text keeps each line's real size; only its bar shows. */
+.floor-skeleton-text {
+  color: transparent;
+  border-radius: 5px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.floor-item.is-skeleton .floor-sku {
+  background: none;
+}
+
+.floor-unit.is-loading .floor-unit-header {
+  cursor: default;
+}
+
+.floor-unit.is-loading .floor-tier-add {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floor-item.is-skeleton .floor-item-photo,
+  .floor-skeleton-text {
+    animation: none;
+  }
 }
 
 .floor-message {

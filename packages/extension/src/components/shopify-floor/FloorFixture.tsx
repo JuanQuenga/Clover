@@ -188,6 +188,25 @@ export function FloorItemCard({
   );
 }
 
+/** Placeholder cards a shelf shows while Retail loads: the same size as real ones, so nothing jumps when they arrive. */
+const SKELETON_CARDS = 2;
+
+function FloorItemSkeleton() {
+  return (
+    <div aria-hidden="true" className="floor-item is-skeleton">
+      <div className="floor-item-photo" />
+      {/* The real card's elements with hidden sample text, so each bar sits where a line of text will. */}
+      <div className="floor-item-body">
+        <h4><span className="floor-skeleton-text">Product title on the shelf here</span></h4>
+        <div className="floor-item-meta">
+          <span className="floor-item-price"><span className="floor-skeleton-text">$000.00</span></span>
+        </div>
+        <code className="floor-sku"><span className="floor-skeleton-text">MI01-0000A-S1R1</span></code>
+      </div>
+    </div>
+  );
+}
+
 function shelfHint(row: FloorRow, shelfCount: number): string {
   if (row.row === 1) return "Top";
   if (row.row === shelfCount) return "Bottom";
@@ -202,6 +221,7 @@ function shelfHint(row: FloorRow, shelfCount: number): string {
 export function FloorFixture({
   unit,
   complete,
+  loading = false,
   reordering = false,
   draggingVariantId,
   dropTargetCode,
@@ -211,7 +231,12 @@ export function FloorFixture({
   onAddToShelf,
   onReorderPointerDown,
   onMoveFixture,
-}: FixtureHandlers & { unit: FloorUnit; complete: boolean }) {
+}: FixtureHandlers & {
+  unit: FloorUnit;
+  complete: boolean;
+  /** Retail is still loading: shelves show placeholder cards and can't be edited yet. */
+  loading?: boolean;
+}) {
   const fixture = FIXTURES[unit.type];
   const isCase = unit.type === "D" || unit.type === "C";
   const unitItems = unit.rows.flatMap((row) => row.items);
@@ -221,6 +246,7 @@ export function FloorFixture({
     isCase ? "is-case" : "is-rack",
     `is-type-${unit.type.toLowerCase()}`,
     reordering ? "is-reordering" : "",
+    loading ? "is-loading" : "",
   ].filter(Boolean).join(" ");
 
   return (
@@ -268,7 +294,7 @@ export function FloorFixture({
           {unit.rows.map((row) => {
             const isOver = dropTargetCode === row.code;
             const isBlocked = !isOver && blockedTargetCode === row.code;
-            const isEmpty = row.items.length === 0;
+            const isEmpty = !loading && row.items.length === 0;
             const rowClasses = [
               "floor-tier",
               isEmpty ? "is-empty" : "",
@@ -289,6 +315,7 @@ export function FloorFixture({
                     <button
                       aria-label={`Add inventory item to ${row.code}`}
                       className="floor-tier-add"
+                      disabled={loading}
                       onClick={() => onAddToShelf(row.code)}
                       title={`Add item to ${row.code}`}
                       type="button"
@@ -298,7 +325,11 @@ export function FloorFixture({
                   </div>
                 </div>
 
-                {isEmpty ? (
+                {loading ? (
+                  <div className="floor-tier-strip">
+                    {Array.from({ length: SKELETON_CARDS }, (_, index) => <FloorItemSkeleton key={index} />)}
+                  </div>
+                ) : isEmpty ? (
                   <button
                     className="floor-tier-empty"
                     onClick={() => onAddToShelf(row.code)}

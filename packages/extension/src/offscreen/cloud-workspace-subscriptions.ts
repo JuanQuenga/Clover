@@ -67,6 +67,15 @@ const shopifyListHiddenProductsReference = makeFunctionReference<
 const shopifySetProductHiddenReference = makeFunctionReference<
   "mutation", { productId: string; title: string; hidden: boolean; shop?: string }, null
 >("shopifyAudit:setProductHidden");
+type SyncedPref = { value: string; editedAt: number };
+const getRetailPrefsReference = makeFunctionReference<
+  "query", { shop: string }, { layout: SyncedPref | null; locations: SyncedPref | null } | null
+>("prefSync:getRetailPrefs");
+const setRetailPrefReference = makeFunctionReference<
+  "mutation", { shop: string; field: "layout" | "locations"; value: string; editedAt: number }, SyncedPref
+>("prefSync:setRetailPref");
+const getBrandPrefReference = makeFunctionReference<"query", Record<string, never>, SyncedPref | null>("prefSync:getBrandPref");
+const setBrandPrefReference = makeFunctionReference<"mutation", { value: string; editedAt: number }, SyncedPref>("prefSync:setBrandPref");
 // Without a shop, the backend uses the account's first-connected store.
 const forShop = (shop: string | undefined) => (shop ? { shop } : {});
 
@@ -629,6 +638,26 @@ export class CloudWorkspaceSubscriptions {
   async setShopifyProductHidden(productId: string, title: string, hidden: boolean, shop?: string) {
     await this.requireSignedIn("Sign in to Clover before managing Shopify.");
     return this.client.mutation(shopifySetProductHiddenReference, { productId, title, hidden, ...forShop(shop) });
+  }
+
+  async getRetailPrefs(shop: string) {
+    await this.requireSignedIn("Sign in to Clover to sync Retail.");
+    return this.client.query(getRetailPrefsReference, { shop });
+  }
+
+  async setRetailPref(shop: string, field: "layout" | "locations", value: string, editedAt: number) {
+    await this.requireSignedIn("Sign in to Clover to sync Retail.");
+    return this.client.mutation(setRetailPrefReference, { shop, field, value, editedAt });
+  }
+
+  async getBrandPref() {
+    await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.");
+    return this.client.query(getBrandPrefReference, {});
+  }
+
+  async setBrandPref(value: string, editedAt: number) {
+    await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.");
+    return this.client.mutation(setBrandPrefReference, { value, editedAt });
   }
 
   // Runs a handbook call only as the account the background currently knows about.

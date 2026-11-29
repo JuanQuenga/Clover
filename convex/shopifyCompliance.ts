@@ -18,10 +18,13 @@ export const redactShop = internalMutation({
     const hiddenProducts = await ctx.db.query("shopifyHiddenProducts")
       .withIndex("by_shop", (q) => q.eq("shop", shop))
       .take(BATCH_SIZE);
+    const retailPrefs = await ctx.db.query("retailFloorPrefs")
+      .withIndex("by_shop_and_field", (q) => q.eq("shop", shop))
+      .take(BATCH_SIZE);
     const installation = await ctx.db.query("shopifyEmbeddedInstallations")
       .withIndex("by_shop", (q) => q.eq("shop", shop)).unique();
     const store = await ctx.db.query("shopifyStores").withIndex("by_shop", (q) => q.eq("shop", shop)).unique();
-    for (const row of [...connections, ...states, ...hiddenProducts]) await ctx.db.delete(row._id);
+    for (const row of [...connections, ...states, ...hiddenProducts, ...retailPrefs]) await ctx.db.delete(row._id);
     if (installation) await ctx.db.delete(installation._id);
     if (store) await ctx.db.delete(store._id);
     if (connections.length === BATCH_SIZE || states.length === BATCH_SIZE || hiddenProducts.length === BATCH_SIZE) {

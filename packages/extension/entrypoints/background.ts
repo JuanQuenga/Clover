@@ -11,6 +11,7 @@ import { createCloudCursorDeliveryController } from "../src/background/cloud-cur
 import { createCloudLiveDictationController } from "../src/background/cloud-live-dictation-controller";
 import { createCloudWorkspaceController } from "../src/background/cloud-workspace-controller";
 import { createCloudSettingsController } from "../src/background/cloud-settings-controller";
+import { createPrefSyncController } from "../src/background/pref-sync-controller";
 import { createChromeProfileAuthController } from "../src/background/chrome-profile-auth-controller";
 import { createClerkSessionMirror } from "../src/background/clerk-session-mirror";
 import { createClipboardController } from "../src/background/clipboard-controller";
@@ -43,6 +44,7 @@ import {
   isScannerOffscreenRuntimeMessage,
   isShopifyAuditOffscreenRuntimeMessage,
   isHandbookOffscreenRuntimeMessage,
+  isPrefSyncOffscreenRuntimeMessage,
   parseMessageRecord,
   parseRuntimeMessage,
   type RuntimeMessageSender,
@@ -197,6 +199,14 @@ export default defineBackground({
       sendOffscreenMessage: scannerOffscreen.sendScannerOffscreenMessage,
     });
     cloudSettings.start();
+    const prefSync = createPrefSyncController({
+      chromeApi: chrome,
+      extensionId: chrome.runtime.id,
+      sendOffscreenMessage: scannerOffscreen.sendScannerOffscreenMessage,
+    });
+    prefSync.start();
+    /** Settings, then the synced toolbar brand and Retail setup. */
+    const pullCloud = (force = false) => cloudSettings.pull().catch(() => undefined).then(() => prefSync.pull({ force }));
     const shopifyAudit = createShopifyAuditController({
       chromeApi: chrome,
       extensionId: chrome.runtime.id,
@@ -213,7 +223,7 @@ export default defineBackground({
       onChanged: () => {
         void cloudWorkspace.handleAccountSessionChanged()
           .catch(() => undefined)
-          .then(() => cloudSettings.pull())
+          .then(() => pullCloud(true))
           .catch(() => undefined);
       },
     });
@@ -222,7 +232,7 @@ export default defineBackground({
       sendOffscreenMessage: scannerOffscreen.sendScannerOffscreenMessage,
       syncWebSession: () => clerkSessionMirror.sync(),
       onChanged: () => {
-        void cloudWorkspace.handleAccountSessionChanged().then(() => cloudSettings.pull()).catch(() => undefined);
+        void cloudWorkspace.handleAccountSessionChanged().then(() => pullCloud(true)).catch(() => undefined);
       },
     });
     const tabDelivery = createTabDeliveryController({ chromeApi: chrome, log });
@@ -436,7 +446,7 @@ export default defineBackground({
       void access.initialize();
       void chromeProfileAuth.initialize().then(() => clerkSessionMirror.initialize())
         .then(() => cloudWorkspace.initialize())
-        .then(() => cloudSettings.pull())
+        .then(() => pullCloud())
         .catch(() => undefined);
       scannerOffscreen.ensureScannerReconnectAlarm();
       photoDownloadCleanup.ensureCleanupAlarm();
@@ -445,7 +455,7 @@ export default defineBackground({
         if (alarm?.name === cloudWorkspace.alarmName) {
           // cookies.onChanged does not fire while the worker is asleep, so the
           // workspace alarm is also when a missed sign-in gets picked up.
-          void clerkSessionMirror.sync().then(() => cloudSettings.pull()).catch(() => undefined);
+          void clerkSessionMirror.sync().then(() => pullCloud()).catch(() => undefined);
           void cloudWorkspace.handleAlarm();
           return;
         }
@@ -490,12 +500,14 @@ export default defineBackground({
       if (chromeProfileAuth.handleMessage(rawMessage, sender, sendResponse)) return true;
       if (access.handleMessage(rawMessage, sender, sendResponse)) return true;
       if (cloudSettings.handleMessage(rawMessage, sender, sendResponse)) return true;
+      if (prefSync.handleMessage(rawMessage, sender, sendResponse)) return true;
       if (cloudWorkspace.handleMessage(rawMessage, sender, sendResponse)) return true;
       if (mobileSignIn.handleMessage(rawMessage, sender, sendResponse)) return true;
       if (shopifyAudit.handleMessage(rawMessage, sender, sendResponse)) return true;
       if (isShopifyAuditOffscreenRuntimeMessage(rawMessage)) return false;
       if (handbook.handleMessage(rawMessage, sender, sendResponse)) return true;
       if (isHandbookOffscreenRuntimeMessage(rawMessage)) return false;
+      if (isPrefSyncOffscreenRuntimeMessage(rawMessage)) return false;
       const message = parseRuntimeMessage(rawMessage);
 
       if (message && isScannerOffscreenRuntimeMessage(message)) {

@@ -168,6 +168,38 @@ describe("front-of-store inventory scan", () => {
     expect(pages).toBe(MAX_FRONT_ITEMS / 500 + 1);
   });
 
+  test("loads details for each full batch while the scan continues, with small photos", async () => {
+    const calls: string[] = [];
+    const mock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body)) as { variables: { ids?: string[]; cursor?: string | null } };
+      if (variables.ids) {
+        calls.push(`details:${variables.ids.length}`);
+        return details(variables.ids.map(id => detail(id.split("/").pop() ?? "")));
+      }
+      calls.push(`page:${variables.cursor ?? "first"}`);
+      if (!variables.cursor) return page(Array.from({ length: 100 }, (_, index) => node(String(index + 1), [{ sku: `A-S1R${(index % 3) + 1}` }])), "cursor-1");
+      return page(Array.from({ length: 30 }, (_, index) => node(String(index + 101), [{ sku: "B-D1R1" }])), null);
+    });
+    vi.stubGlobal("fetch", mock);
+    const result = await fetchFrontInventory(shop, "access", new Set(), noSleep);
+    // The first 100 matches' details are requested before the second page.
+    expect(calls).toEqual(["page:first", "details:100", "page:cursor-1", "details:30"]);
+    expect(result.items).toHaveLength(130);
+    expect(result.items.every(item => item.imageUrl !== null && item.currencyCode === "USD")).toBe(true);
+    expect(body(mock, 1).query).toContain("url(transform: { maxWidth: 400, maxHeight: 400 })");
+  });
+
+  test("fails when a details batch fails, after the scan", async () => {
+    const mock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body)) as { variables: { ids?: string[]; cursor?: string | null } };
+      if (variables.ids) return json({ errors: [{ message: "boom", extensions: { code: "INTERNAL" } }] });
+      if (!variables.cursor) return page(Array.from({ length: 100 }, (_, index) => node(String(index + 1), [{ sku: "A-S1R1" }])), "cursor-1");
+      return page([], null);
+    });
+    vi.stubGlobal("fetch", mock);
+    await expect(fetchFrontInventory(shop, "access", new Set(), noSleep)).rejects.toThrow();
+  });
+
   test("waits for Shopify's query budget between pages", async () => {
     const cost = { requestedQueryCost: 802, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 302, restoreRate: 100 } };
     vi.stubGlobal("fetch", vi.fn<typeof fetch>()

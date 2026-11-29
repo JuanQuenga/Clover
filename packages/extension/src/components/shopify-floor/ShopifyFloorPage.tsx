@@ -11,6 +11,7 @@ import {
 import { useShopifyStores } from "../../shopify-audit/use-shopify-stores";
 import { useFloorLayout } from "../../shopify-floor/use-floor-layout";
 import { useFloorLocations } from "../../shopify-floor/use-floor-locations";
+import { readFloorCache, readStartShop, writeFloorCache } from "../../shopify-floor/floor-cache";
 import {
   applyFloorLocationChange,
   applyShelfOrders,
@@ -41,7 +42,8 @@ import "./shopify-floor.css";
 
 type LoadState =
   | { kind: "loading" }
-  | { kind: "ready"; inventory: FrontInventory; loadedAt: number }
+  /** `cached`: the last scan saved in this browser, shown while a fresh one loads. */
+  | { kind: "ready"; inventory: FrontInventory; loadedAt: number; cached?: boolean }
   | { kind: "error"; message: string };
 
 type MoveToast = {
@@ -82,10 +84,21 @@ function scrollLanesWithWheel(event: React.WheelEvent<HTMLElement>) {
 export function ShopifyFloorPage() {
   const { brand } = useExtensionBrand();
   const stores = useShopifyStores();
-  const shop = stores.connection?.shop ?? null;
+  /** The store saved in this browser, used until the connection check answers so Retail can open from its cache. */
+  const [startShop, setStartShop] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void readStartShop().then((value) => { if (active) setStartShop(value); });
+    return () => { active = false; };
+  }, []);
+  const shop = stores.connection?.shop ?? (stores.loaded ? null : startShop);
   const { layout, isCustomized, save: saveLayout, saveShelf, reset: resetLayout } = useFloorLayout(shop);
   const { locations } = useFloorLocations(shop);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  /** A scan from Shopify is running (over the cached floor, if one is shown). */
+  const [refreshing, setRefreshing] = useState(false);
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState("");
   const [fixture, setFixture] = useState<FrontFixtureType | "all">("all");
@@ -108,7 +121,7 @@ export function ShopifyFloorPage() {
   /**
    * Whether products may move between shelves (rewriting SKUs in Shopify). A
    * read-only connection still reorders lanes and products within a shelf:
-   * those are saved in this browser only.
+   * those only change the saved layout, which syncs to everyone connected to the store.
    */
   const canWrite = state.kind === "ready" && state.inventory.canWrite;
   const canWriteRef = useRef(canWrite);
@@ -134,8 +147,14 @@ export function ShopifyFloorPage() {
     if (!shop) return;
     let canceled = false;
     const startedAt = confirmedRef.current.seq;
-    setState({ kind: "loading" });
+    // Keep this store's floor on screen during a refresh; otherwise show its saved scan until Shopify answers.
+    setState((current) => (current.kind === "ready" && current.inventory.shop === shop ? current : { kind: "loading" }));
     setMoveError(null);
+    setRefreshing(true);
+    void readFloorCache(shop).then((cached) => {
+      if (canceled || !cached) return;
+      setState((current) => (current.kind === "loading" ? { kind: "ready", inventory: cached.inventory, loadedAt: cached.loadedAt, cached: true } : current));
+    });
     listShopifyFrontInventory(shop)
       .then((inventory) => {
         if (canceled) return;
@@ -148,15 +167,23 @@ export function ShopifyFloorPage() {
         setState({ kind: "ready", inventory: { ...inventory, items }, loadedAt: Date.now() });
       })
       .catch((cause: unknown) => {
-        if (!canceled) {
-          setState({
-            kind: "error",
-            message: cause instanceof Error ? cause.message : "Could not load Retail.",
-          });
-        }
-      });
+        if (canceled) return;
+        const message = cause instanceof Error ? cause.message : "Could not load Retail.";
+        const current = stateRef.current;
+        // A floor already on screen stays (marked by its time); the failure shows as a banner.
+        if (current.kind === "ready" && current.inventory.shop === shop) setMoveError(`Couldn’t refresh from Shopify: ${message}`);
+        else setState({ kind: "error", message });
+      })
+      .finally(() => { if (!canceled) setRefreshing(false); });
     return () => { canceled = true; };
   }, [shop, retry]);
+
+  // Save each fresh scan (and the moves made on it) for the next visit.
+  useEffect(() => {
+    if (state.kind !== "ready" || state.cached) return;
+    const timer = window.setTimeout(() => void writeFloorCache({ inventory: state.inventory, loadedAt: state.loadedAt }), 400);
+    return () => window.clearTimeout(timer);
+  }, [state]);
 
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -273,7 +300,7 @@ export function ShopifyFloorPage() {
   const patchFloor = useCallback((requestShop: string, change: Parameters<typeof applyFloorLocationChange>[1]) => {
     setState((current) => (current.kind !== "ready" || current.inventory.shop !== requestShop
       ? current
-      : { ...current, inventory: { ...current.inventory, items: applyFloorLocationChange(current.inventory.items, change) } }));
+      : { ...current, cached: false, inventory: { ...current.inventory, items: applyFloorLocationChange(current.inventory.items, change) } }));
   }, []);
 
   /** Records a change Shopify confirmed (so a scan already running keeps it) and shows it. */
@@ -387,7 +414,7 @@ export function ShopifyFloorPage() {
 
   /**
    * Lands a dragged product on `code` before the `index`-th of the shelf's
-   * other shown cards. The position is visual only (saved in this browser,
+   * other shown cards. The position is visual only (saved in the store’s synced layout,
    * never sent to Shopify); a different shelf also moves it there, rewriting
    * its SKU (with Undo).
    */
@@ -653,8 +680,9 @@ export function ShopifyFloorPage() {
     void moveItemToShelf(target, prevCode, false);
   }, [toast, items, moveItemToShelf]);
 
-  const connected = stores.loaded && stores.connection !== null;
   const ready = state.kind === "ready";
+  /** Connected, or (before the check answers) showing a saved floor. Until the check answers, the bar and lanes show as loading. */
+  const connected = stores.connection !== null || (!stores.loaded && ready);
   const needsWritePermission = moveError !== null && /write_products|write access|reconnect/i.test(moveError);
 
   return (
@@ -673,7 +701,7 @@ export function ShopifyFloorPage() {
           </div>
         </div>
 
-        {connected && (
+        {(connected || !stores.loaded) && (
           <div className="floor-bar-center">
             <label className="floor-search">
               <Search aria-hidden="true" size={15} />
@@ -694,18 +722,18 @@ export function ShopifyFloorPage() {
 
             <div aria-label="Fixture filter" className="floor-pills" role="group">
               <button aria-pressed={fixture === "all"} onClick={() => setFixture("all")} type="button">
-                All <span>{items.length}</span>
+                All <span>{ready ? items.length : "–"}</span>
               </button>
               {FIXTURE_TYPES.map((type) => (
                 <button aria-pressed={fixture === type} key={type} onClick={() => setFixture(type)} type="button">
-                  {type} <span>{typeCounts[type] ?? 0}</span>
+                  {type} <span>{ready ? typeCounts[type] ?? 0 : "–"}</span>
                 </button>
               ))}
             </div>
           </div>
         )}
 
-        {connected && (
+        {(connected || !stores.loaded) && (
           <div className="floor-bar-right">
             <div className="floor-value-chip" aria-busy={!ready}>
               <span className="floor-value-label">Retail value</span>
@@ -761,21 +789,19 @@ export function ShopifyFloorPage() {
             <button
               aria-label="Refresh Retail"
               className="floor-icon-btn"
-              disabled={state.kind === "loading"}
+              disabled={refreshing}
               onClick={() => setRetry((count) => count + 1)}
-              title="Refresh from Shopify"
+              title={refreshing ? "Updating from Shopify…" : "Refresh from Shopify"}
               type="button"
             >
-              <RefreshCw aria-hidden="true" className={state.kind === "loading" ? "is-spinning" : ""} size={15} />
+              <RefreshCw aria-hidden="true" className={refreshing ? "is-spinning" : ""} size={15} />
             </button>
           </div>
         )}
       </header>
 
       <div className="floor-canvas">
-        {!stores.loaded ? (
-          <div className="floor-message" aria-busy="true"><span>Checking your Shopify connection…</span></div>
-        ) : !connected ? (
+        {stores.loaded && !connected ? (
           <div className="floor-message" role="alert">
             <Store aria-hidden="true" size={28} />
             <strong>{stores.error ? "Couldn’t check Shopify" : "Connect Shopify first"}</strong>
@@ -828,22 +854,15 @@ export function ShopifyFloorPage() {
               </p>
             )}
 
-            {!ready ? (
-              <main aria-busy="true" className="floor-lanes">
-                {[0, 1, 2].map((index) => (
-                  <div aria-hidden="true" className="floor-unit-skeleton" key={index}>
-                    <span /><span /><span />
-                  </div>
-                ))}
-              </main>
-            ) : view.units.length === 0 ? (
+            {ready && view.units.length === 0 ? (
               <div className="floor-message">
                 <strong>No matching shelves</strong>
                 <span>Try another title, SKU, or shelf code like S1 or D1R2.</span>
               </div>
             ) : (
               <>
-                <main aria-label="Floor fixtures" className="floor-lanes" id="floor-lanes" onWheel={scrollLanesWithWheel} ref={lanesRef}>
+                {/* While loading, the same lanes (store locations, saved order, stacking) hold placeholder cards. */}
+                <main aria-busy={!ready} aria-label="Floor fixtures" className="floor-lanes" id="floor-lanes" onWheel={scrollLanesWithWheel} ref={lanesRef}>
                   {laneStacks.map((stack, column) => (
                     // Keyed by column, so a fixture that stays in its column keeps its DOM while others move around it.
                     <div className="floor-stack" data-stack={stack.map((unit) => unit.id).join(" ")} key={column}>
@@ -854,10 +873,11 @@ export function ShopifyFloorPage() {
                           dropTargetCode={dropTargetCode}
                           blockedTargetCode={blockedTargetCode}
                           key={unit.id}
+                          loading={!ready}
                           onAddToShelf={(code) => setDrawerShelf(code)}
                           onItemPointerDown={handleItemPointerDown}
-                          onMoveFixture={handleMoveLane}
-                          onReorderPointerDown={handleLanePointerDown}
+                          onMoveFixture={ready ? handleMoveLane : undefined}
+                          onReorderPointerDown={ready ? handleLanePointerDown : undefined}
                           reordering={reorderingId === unit.id}
                           savingVariantIds={savingVariantIds}
                           unit={unit}
