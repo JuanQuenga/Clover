@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  CONTEXT_MENU_ACTION_LIMIT,
   DEFAULT_CONTEXT_ACTIONS,
+  fccIdSearchUrl,
   linkToTextHighlight,
   normalizeSelectionActions,
   selectionActionUrl,
@@ -17,7 +19,25 @@ test("selection actions keep user order, remove duplicates, and cap at three", (
     ["google-search", "look-up", "ask-gemini"],
   );
   assert.deepEqual(normalizeSelectionActions([], DEFAULT_CONTEXT_ACTIONS), []);
-  assert.deepEqual(normalizeSelectionActions(null, DEFAULT_CONTEXT_ACTIONS), DEFAULT_CONTEXT_ACTIONS);
+  assert.deepEqual(normalizeSelectionActions(null, DEFAULT_CONTEXT_ACTIONS, CONTEXT_MENU_ACTION_LIMIT), DEFAULT_CONTEXT_ACTIONS);
+});
+
+test("the right-click menu holds four actions while the popup stays at three", () => {
+  const five = ["google-search", "look-up", "ask-gemini", "ebay", "fcc-id"];
+  assert.deepEqual(normalizeSelectionActions(five, []), ["google-search", "look-up", "ask-gemini"]);
+  assert.deepEqual(
+    normalizeSelectionActions(five, [], CONTEXT_MENU_ACTION_LIMIT),
+    ["google-search", "look-up", "ask-gemini", "ebay"],
+  );
+  assert.deepEqual(DEFAULT_CONTEXT_ACTIONS, ["ebay", "google-upc", "pricecharting", "fcc-id"]);
+  assert.deepEqual(normalizeSelectionActions(null, DEFAULT_CONTEXT_ACTIONS), ["ebay", "google-upc", "pricecharting"]);
+});
+
+test("FCC ID search opens the cleaned ID on fccid.io", () => {
+  assert.equal(selectionActionUrl("fcc-id", "BCG-E3091A"), "https://fccid.io/BCG-E3091A");
+  assert.equal(fccIdSearchUrl("  FCC ID: bcg-e3091a "), "https://fccid.io/BCG-E3091A");
+  assert.equal(fccIdSearchUrl("FCCID 2AB3C XYZ12"), "https://fccid.io/2AB3CXYZ12");
+  assert.equal(fccIdSearchUrl("iPhone 15 Pro?"), "https://www.google.com/search?q=FCC%20ID%20iPhone%2015%20Pro%3F");
 });
 
 test("search actions encode selected text and non-search actions have no URL", () => {

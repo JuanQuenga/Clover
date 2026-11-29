@@ -6,6 +6,7 @@ const MAX_PAYLOAD_BYTES = 64 * 1024;
 const ACTION_IDS = new Set([
   "ebay",
   "google-upc",
+  "fcc-id",
   "pricecharting",
   "google-search",
   "copy-highlight-link",
@@ -69,10 +70,11 @@ function validatePayload(payload: string) {
       if (contextMenu === null || typeof contextMenu !== "object" || Array.isArray(contextMenu)) {
         throw new Error("Invalid context menu settings");
       }
-      for (const key of ["selectionPopupActions", "contextMenuSelectionActions"]) {
+      // Popup is a three-column pill; the right-click menu is a list of up to four.
+      for (const [key, limit] of [["selectionPopupActions", 3], ["contextMenuSelectionActions", 4]] as const) {
         const actions: unknown = Reflect.get(contextMenu, key);
         if (actions === undefined) continue;
-        if (!Array.isArray(actions) || actions.length > 3) {
+        if (!Array.isArray(actions) || actions.length > limit) {
           throw new Error("Invalid selection actions");
         }
         const actionKeys = new Set<string>();

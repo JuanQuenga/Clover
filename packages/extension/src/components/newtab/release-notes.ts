@@ -9,6 +9,14 @@ export const RELEASE_NOTES_VERSION = "1.0.69";
 
 export const RELEASE_NOTES = [
   {
+    title: "Search for an FCC ID",
+    description: "Highlight an FCC ID and choose Search for FCC ID to open its filing on fccid.io. A leading \"FCC ID:\" label is ignored. Add it to the highlighted text popup or the right click menu in Settings.",
+  },
+  {
+    title: "Four right-click actions",
+    description: "The right click menu now holds up to four selected text actions, and Search for FCC ID fills the new slot by default. The highlighted text popup still shows three.",
+  },
+  {
     title: "Write notes like a document",
     description: "Handbook pages are now called notes, and you edit them as they'll look. Type / for headings, lists, and checklists, or select text to make it bold, italic, or a link. The line under an entry's title is now called a comment.",
   },

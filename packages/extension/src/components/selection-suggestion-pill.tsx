@@ -1,5 +1,5 @@
 import React from "react";
-import { PackageSearch, Search, TrendingUp, Copy, Link2, BookOpen, Sparkles } from "lucide-react";
+import { PackageSearch, Search, TrendingUp, Copy, Link2, BookOpen, Sparkles, RadioTower } from "lucide-react";
 import { positionSelectionSuggestions } from "../domain/selection-suggestions";
 import { OpenModeSwitch, opensInNewTab, useOpenMode, type OpenMode } from "./open-mode-switch";
 import {
@@ -16,6 +16,7 @@ export type SelectionSuggestionPosition = ReturnType<
 const icons: Record<SelectionActionId, React.ComponentType<{ size?: number }>> = {
   ebay: PackageSearch,
   "google-upc": Search,
+  "fcc-id": RadioTower,
   pricecharting: TrendingUp,
   "google-search": Search,
   "copy-highlight-link": Link2,

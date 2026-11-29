@@ -1,5 +1,6 @@
 import type { CmdkSettings } from "../types/settings";
 import {
+  CONTEXT_MENU_ACTION_LIMIT,
   DEFAULT_CONTEXT_ACTIONS,
   DEFAULT_POPUP_ACTIONS,
   normalizeSelectionActions,
@@ -149,6 +150,7 @@ export function mergeSettings(stored?: Partial<CmdkSettings>): CmdkSettings {
       contextMenuSelectionActions: normalizeSelectionActions(
         stored.contextMenu?.contextMenuSelectionActions,
         DEFAULT_CONTEXT_ACTIONS,
+        CONTEXT_MENU_ACTION_LIMIT,
       ),
     },
     mobilePhotoDownloads: {
@@ -243,7 +245,7 @@ export function structuredCloneSettings(settings: CmdkSettings): CmdkSettings {
     contextMenu: {
       ...(settings.contextMenu || {}),
       selectionPopupActions: normalizeSelectionActions(settings.contextMenu?.selectionPopupActions, DEFAULT_POPUP_ACTIONS),
-      contextMenuSelectionActions: normalizeSelectionActions(settings.contextMenu?.contextMenuSelectionActions, DEFAULT_CONTEXT_ACTIONS),
+      contextMenuSelectionActions: normalizeSelectionActions(settings.contextMenu?.contextMenuSelectionActions, DEFAULT_CONTEXT_ACTIONS, CONTEXT_MENU_ACTION_LIMIT),
     },
     mobilePhotoDownloads: { ...(settings.mobilePhotoDownloads || {}) },
     topOffers: {
