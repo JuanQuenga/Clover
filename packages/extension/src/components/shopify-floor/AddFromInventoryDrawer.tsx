@@ -132,12 +132,8 @@ export function AddFromInventoryDrawer({
     setPlacingId(product.id);
     setActionError(null);
     try {
-      // If the product is already on the floor, we already know its variantId.
-      const existing = floorByProductId.get(product.id);
-      if (existing) {
-        await commitVariant(product, existing.variantId, existing.sku);
-        return;
-      }
+      // Always look the variants up: a product can have several on the floor,
+      // and the search row doesn't say which one the user means.
       const { products } = await getShopifyProductDetails([product.id], shop);
       const details = products[0];
       if (!details || details.variants.length === 0) {
@@ -281,6 +277,7 @@ export function AddFromInventoryDrawer({
                   const nextSku = rewriteSkuForFrontLocation(product.sku, targetShelf);
                   const price = formatMoney(product.price, product.currencyCode);
                   const busy = placingId === product.id;
+                  const soldOut = product.totalInventory <= 0;
 
                   return (
                     <div className="floor-drawer-row" key={product.id}>
@@ -308,8 +305,8 @@ export function AddFromInventoryDrawer({
                       </div>
                       <button
                         className={`floor-btn is-sm${canWrite ? " is-primary" : ""}`}
-                        disabled={!canWrite || alreadyHere || busy}
-                        title={canWrite || alreadyHere ? undefined : "Write access required"}
+                        disabled={!canWrite || alreadyHere || busy || soldOut}
+                        title={soldOut ? "Out of stock" : canWrite || alreadyHere ? undefined : "Write access required"}
                         onClick={() => void handlePickProduct(product)}
                         type="button"
                       >

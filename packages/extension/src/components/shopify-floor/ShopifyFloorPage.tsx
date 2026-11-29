@@ -113,9 +113,21 @@ export function ShopifyFloorPage() {
    * read-only connection still reorders lanes and products within a shelf:
    * those are saved in this browser only.
    */
-  const canWrite = state.kind !== "ready" || state.inventory.canWrite;
+  const canWrite = state.kind === "ready" && state.inventory.canWrite;
   const canWriteRef = useRef(canWrite);
   canWriteRef.current = canWrite;
+  const readyRef = useRef(state.kind === "ready");
+  readyRef.current = state.kind === "ready";
+  const shopRef = useRef(shop);
+  shopRef.current = shop;
+  /**
+   * SKU changes Shopify confirmed, numbered in order. A scan that started
+   * before one was confirmed may have read the old SKU, so the change is
+   * applied again on top of that scan's result.
+   */
+  const confirmedRef = useRef<{ seq: number; changes: { seq: number; shop: string; change: Parameters<typeof applyFloorLocationChange>[1] }[] }>({ seq: 0, changes: [] });
+  /** Room the lanes had when short locations last stopped stacking; they re-stack only once there's clearly more. */
+  const unstackRoomRef = useRef<number | null>(null);
 
   useEffect(() => {
     applyDocumentBrand(brand, `Retail · ${brand.name}`);
@@ -124,11 +136,19 @@ export function ShopifyFloorPage() {
   useEffect(() => {
     if (!shop) return;
     let canceled = false;
+    const startedAt = confirmedRef.current.seq;
     setState({ kind: "loading" });
     setMoveError(null);
     listShopifyFrontInventory(shop)
       .then((inventory) => {
-        if (!canceled) setState({ kind: "ready", inventory, loadedAt: Date.now() });
+        if (canceled) return;
+        const confirmed = confirmedRef.current;
+        let items = inventory.items;
+        for (const entry of confirmed.changes) {
+          if (entry.seq > startedAt && entry.shop === inventory.shop) items = applyFloorLocationChange(items, entry.change);
+        }
+        confirmed.changes = confirmed.changes.filter((entry) => entry.seq > startedAt);
+        setState({ kind: "ready", inventory: { ...inventory, items }, loadedAt: Date.now() });
       })
       .catch((cause: unknown) => {
         if (!canceled) {
@@ -220,8 +240,9 @@ export function ShopifyFloorPage() {
       // never flips back and forth).
       const stacked = lanes.querySelector(".floor-stack > .floor-unit + .floor-unit") !== null;
       if (stacked && photo < LANE_PHOTO_MIN) {
+        unstackRoomRef.current = room;
         setStackLanes(false);
-      } else if (!stacked && !stackLanes) {
+      } else if (!stacked && !stackLanes && room > (unstackRoomRef.current ?? -Infinity) + 24) {
         const header = lanes.querySelector<HTMLElement>(".floor-unit")?.querySelector<HTMLElement>(".floor-unit-header")?.offsetHeight ?? 40;
         const gap = parseFloat(getComputedStyle(lanes).columnGap) || 0;
         const tallest = Math.max(1, ...laneUnits.map((unit) => unit.rows.length));
@@ -251,14 +272,31 @@ export function ShopifyFloorPage() {
     });
   }, []);
 
+  /** Applies a SKU change to the floor, only if it's still showing the store the change was made in. */
+  const patchFloor = useCallback((requestShop: string, change: Parameters<typeof applyFloorLocationChange>[1]) => {
+    setState((current) => (current.kind !== "ready" || current.inventory.shop !== requestShop
+      ? current
+      : { ...current, inventory: { ...current.inventory, items: applyFloorLocationChange(current.inventory.items, change) } }));
+  }, []);
+
+  /** Records a change Shopify confirmed (so a scan already running keeps it) and shows it. */
+  const confirmChange = useCallback((requestShop: string, change: Parameters<typeof applyFloorLocationChange>[1]) => {
+    const confirmed = confirmedRef.current;
+    confirmed.seq += 1;
+    confirmed.changes.push({ seq: confirmed.seq, shop: requestShop, change });
+    patchFloor(requestShop, change);
+  }, [patchFloor]);
+
+  /** Moves a product to another shelf in Shopify; resolves whether Shopify saved it. */
   const moveItemToShelf = useCallback(async (
     item: FrontItem,
     targetCode: string,
     allowUndo = true,
-  ) => {
-    if (!shop) return;
+  ): Promise<boolean> => {
+    if (!shop) return false;
+    const requestShop = shop;
     const normalizedTarget = parseFrontLocation(targetCode)?.code;
-    if (!normalizedTarget || normalizedTarget === item.locationCode) return;
+    if (!normalizedTarget || normalizedTarget === item.locationCode) return false;
 
     const previousSku = item.sku;
     const previousLocation = item.locationCode;
@@ -266,38 +304,15 @@ export function ShopifyFloorPage() {
 
     setMoveError(null);
     setSaving(item.variantId, true);
-    setState((current) => (current.kind !== "ready"
-      ? current
-      : {
-          ...current,
-          inventory: {
-            ...current.inventory,
-            items: applyFloorLocationChange(current.inventory.items, {
-              variantId: item.variantId,
-              sku: optimisticSku,
-              locationCode: normalizedTarget,
-            }),
-          },
-        }));
+    patchFloor(requestShop, { variantId: item.variantId, sku: optimisticSku, locationCode: normalizedTarget });
 
     try {
       const updated = await setShopifyFrontLocation(
         { productId: item.id, variantId: item.variantId, locationCode: normalizedTarget },
-        shop,
+        requestShop,
       );
-      setState((current) => (current.kind !== "ready"
-        ? current
-        : {
-            ...current,
-            inventory: {
-              ...current.inventory,
-              items: applyFloorLocationChange(current.inventory.items, {
-                variantId: updated.variantId,
-                sku: updated.sku,
-                locationCode: updated.locationCode,
-              }),
-            },
-          }));
+      confirmChange(requestShop, { variantId: updated.variantId, sku: updated.sku, locationCode: updated.locationCode });
+      if (shopRef.current !== requestShop) return true;
       showToast({
         message: `Moved to ${updated.locationCode}`,
         sku: updated.sku,
@@ -310,25 +325,15 @@ export function ShopifyFloorPage() {
             }
           : undefined,
       });
+      return true;
     } catch (cause: unknown) {
-      setState((current) => (current.kind !== "ready"
-        ? current
-        : {
-            ...current,
-            inventory: {
-              ...current.inventory,
-              items: applyFloorLocationChange(current.inventory.items, {
-                variantId: item.variantId,
-                sku: previousSku,
-                locationCode: previousLocation,
-              }),
-            },
-          }));
-      setMoveError(cause instanceof Error ? cause.message : "Could not update SKU in Shopify.");
+      patchFloor(requestShop, { variantId: item.variantId, sku: previousSku, locationCode: previousLocation });
+      if (shopRef.current === requestShop) setMoveError(cause instanceof Error ? cause.message : "Could not update SKU in Shopify.");
+      return false;
     } finally {
       setSaving(item.variantId, false);
     }
-  }, [shop, setSaving, showToast]);
+  }, [shop, setSaving, showToast, patchFloor, confirmChange]);
 
   const handlePlaceFromInventory = useCallback(async (input: {
     product: ShopifySearchProduct;
@@ -337,16 +342,17 @@ export function ShopifyFloorPage() {
     targetCode: string;
   }) => {
     if (!shop) return;
+    const requestShop = shop;
     const updated = await setShopifyFrontLocation(
       { productId: input.product.id, variantId: input.variantId, locationCode: input.targetCode },
-      shop,
+      requestShop,
     );
     const addedItem: FrontItem = {
       id: input.product.id,
       variantId: updated.variantId,
       title: input.product.title,
       status: input.product.status,
-      totalInventory: Math.max(1, input.product.totalInventory),
+      totalInventory: input.product.totalInventory,
       url: input.product.url,
       imageUrl: input.product.imageUrl,
       price: input.product.price,
@@ -356,26 +362,14 @@ export function ShopifyFloorPage() {
       locationCode: updated.locationCode,
       updatedAt: new Date().toISOString(),
     };
-    setState((current) => (current.kind !== "ready"
-      ? current
-      : {
-          ...current,
-          inventory: {
-            ...current.inventory,
-            items: applyFloorLocationChange(current.inventory.items, {
-              variantId: updated.variantId,
-              sku: updated.sku,
-              locationCode: updated.locationCode,
-              addedItem,
-            }),
-          },
-        }));
+    confirmChange(requestShop, { variantId: updated.variantId, sku: updated.sku, locationCode: updated.locationCode, addedItem });
+    if (shopRef.current !== requestShop) return;
     setMoveError(null);
     showToast({
       message: `Placed on ${updated.locationCode}`,
       sku: updated.sku,
     });
-  }, [shop, showToast]);
+  }, [shop, showToast, confirmChange]);
 
   // Item drag-and-drop across shelves
   /** A shelf's items in their current visual order (all of them, ignoring filters). */
@@ -403,10 +397,15 @@ export function ShopifyFloorPage() {
     const others = shelfOrder(code, item.variantId);
     const next = moveInOrder([...others, item.variantId], item.variantId, index, (id) => shown.has(id));
     const before = item.locationCode === code ? shelfOrder(code) : null;
+    const savedBefore = layout.shelves[code] ?? null;
     // Nothing is saved when the order doesn't change (or the shelf has nothing else on it).
-    if (others.length && next.join() !== before?.join()) saveShelf(code, next);
-    if (item.locationCode !== code) void moveItemToShelf(item, code);
-  }, [moveItemToShelf, saveShelf, shelfOrder, shownOnShelf]);
+    const reordered = others.length > 0 && next.join() !== before?.join();
+    if (reordered) saveShelf(code, next);
+    if (item.locationCode !== code) {
+      // Shopify refused the move: the card goes home, and so does the shelf's saved order.
+      void moveItemToShelf(item, code).then((saved) => { if (!saved && reordered) saveShelf(code, savedBefore); });
+    }
+  }, [layout.shelves, moveItemToShelf, saveShelf, shelfOrder, shownOnShelf]);
   const placeItemRef = useRef(placeItem);
   placeItemRef.current = placeItem;
 
@@ -553,9 +552,11 @@ export function ShopifyFloorPage() {
       if (!started || !ghost) return;
       try { card.releasePointerCapture(pointerId); } catch { /* already released */ }
       const from = ghost.getBoundingClientRect();
-      const refused = commit && blocked(target);
+      // While the floor reloads, a drop can't be placed or checked: it glides home.
+      const ready = readyRef.current;
+      const refused = commit && ready && blocked(target);
       markBlocked(null);
-      const drop = commit && !refused ? target : null;
+      const drop = commit && ready && !refused ? target : null;
       // Commit first (cards stop animating as the drag class goes), then drop
       // the slide transforms: the new layout already matches where they slid.
       flushSync(() => {
@@ -578,7 +579,13 @@ export function ShopifyFloorPage() {
       }
     };
     const onUp = (upEvent: PointerEvent) => {
-      if (upEvent.pointerId === pointerId) finish(true);
+      if (upEvent.pointerId !== pointerId) return;
+      // Drop where the pointer is let go, not where the last frame saw it:
+      // a quick release outside the floor cancels.
+      x = upEvent.clientX;
+      y = upEvent.clientY;
+      if (started) target = locate();
+      finish(true);
     };
     const onCancel = (cancelEvent: PointerEvent) => {
       if (cancelEvent.pointerId === pointerId) finish(false);

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
+  isHandbookOffscreenRuntimeMessage,
   isScannerOffscreenRuntimeMessage,
   isShopifyAuditOffscreenRuntimeMessage,
   parseRuntimeMessage,
@@ -65,4 +67,21 @@ test("sidepanel close notification preserves its window id", () => {
     action: "sidePanelDidClose",
     windowId: 42,
   });
+});
+
+test("every Shopify audit and handbook action the offscreen document handles passes its listener's guard", () => {
+  const source = readFileSync(new URL("../offscreen/mobile-scanner-offscreen.ts", import.meta.url), "utf8");
+  // The listener only enters its handlers past this guard; it must use the shared lists.
+  const guard = source.slice(source.indexOf('message.action === "workspaceOffscreenStartSubscriptions"'));
+  const guardEnd = guard.indexOf(") {");
+  assert.match(guard.slice(0, guardEnd), /isShopifyAuditOffscreenRuntimeMessage\(message\)/);
+  assert.match(guard.slice(0, guardEnd), /isHandbookOffscreenRuntimeMessage\(message\)/);
+  const handled = [...new Set([...source.matchAll(/message\.action === "((?:shopifyAuditOffscreen|handbookOffscreen)\w+)"/g)].map((match) => match[1]))];
+  assert.ok(handled.includes("shopifyAuditOffscreenSetFrontLocation"));
+  for (const action of handled) {
+    assert.ok(
+      isShopifyAuditOffscreenRuntimeMessage({ action }) || isHandbookOffscreenRuntimeMessage({ action }),
+      `${action} has a handler but is not in the offscreen guard`,
+    );
+  }
 });

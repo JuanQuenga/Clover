@@ -267,20 +267,14 @@ export function applyFloorLocationChange(
   return [...items, { ...change.addedItem, sku: change.sku, locationCode: change.locationCode }];
 }
 
-/**
- * Listed value on the floor. A product on one shelf counts its whole stock;
- * one split across shelves counts each shelf's variant once.
- */
+/** Listed value on the floor: each card's price times its variant's stock. */
 export function floorValue(items: readonly FrontItem[]): { amount: number; currencyCode: string | null } {
-  const shelvesPerProduct = new Map<string, number>();
-  for (const item of items) shelvesPerProduct.set(item.id, (shelvesPerProduct.get(item.id) ?? 0) + 1);
   let amount = 0;
   let currencyCode: string | null = null;
   for (const item of items) {
     if (item.price === null) continue;
     currencyCode ??= item.currencyCode;
-    const quantity = shelvesPerProduct.get(item.id) === 1 ? Math.max(1, item.totalInventory) : 1;
-    amount += Number(item.price) * quantity;
+    amount += Number(item.price) * Math.max(1, item.totalInventory);
   }
   return { amount: Math.round(amount * 100) / 100, currencyCode };
 }

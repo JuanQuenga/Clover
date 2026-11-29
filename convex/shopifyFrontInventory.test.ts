@@ -253,3 +253,46 @@ describe("front-of-store inventory scan", () => {
     })).rejects.toThrow(/Reconnect your store.*write_products and write_inventory/);
   });
 });
+
+describe("front-of-store review fixes", () => {
+  test("shows each variant's own stock, skips sold-out variants, and reads variants past the first page", async () => {
+    const product = {
+      ...node("7", []),
+      totalInventory: 9,
+      variants: {
+        nodes: [
+          { id: "gid://shopify/ProductVariant/71", sku: "JACKET-BLUE-S1R1", price: "40.00", inventoryQuantity: 0 },
+          { id: "gid://shopify/ProductVariant/72", sku: "JACKET-RED-D1R1", price: "40.00", inventoryQuantity: 8 },
+        ],
+        pageInfo: { hasNextPage: true, endCursor: "variants-1" },
+      },
+    };
+    const mock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(page([product], null))
+      .mockResolvedValueOnce(json({ data: { product: { variants: {
+        nodes: [{ id: "gid://shopify/ProductVariant/76", sku: "JACKET-GREEN-D1R4", price: "40.00", inventoryQuantity: 1 }],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      } } } }))
+      .mockResolvedValueOnce(details([detail("7")]));
+    vi.stubGlobal("fetch", mock);
+    const result = await fetchFrontInventory(shop, "access", new Set(), noSleep);
+    expect(result.items.map(item => [item.variantId, item.locationCode, item.totalInventory])).toEqual([
+      ["gid://shopify/ProductVariant/72", "D1R1", 8],
+      ["gid://shopify/ProductVariant/76", "D1R4", 1],
+    ]);
+    expect(body(mock, 1).variables).toEqual({ id: "gid://shopify/Product/7", cursor: "variants-1" });
+  });
+
+  test("refuses to report a move Shopify didn't confirm", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({
+        data: { productVariant: { id: "gid://shopify/ProductVariant/10", sku: "IP13-S1R1", product: { id: "gid://shopify/Product/1" } } },
+      }))
+      .mockResolvedValueOnce(json({ data: { productVariantsBulkUpdate: { productVariants: null, userErrors: [] } } })));
+    await expect(updateVariantFrontLocation(shop, "access", {
+      productId: "gid://shopify/Product/1",
+      variantId: "gid://shopify/ProductVariant/10",
+      locationCode: "D1R2",
+    })).rejects.toThrow(/didn't confirm/);
+  });
+});

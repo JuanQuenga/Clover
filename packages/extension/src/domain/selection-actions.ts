@@ -126,8 +126,13 @@ export function selectionActionUrl(action: SelectionAction, text: string): strin
 
 /** Opens fccid.io for the selected FCC ID, dropping an "FCC ID:" label and spaces. Falls back to Google when nothing ID-like is left. */
 export function fccIdSearchUrl(text: string): string {
-  const id = text.trim().replace(/^fcc\s*-?\s*id\s*[:#.-]?\s*/i, "").replace(/\s+/g, "").toUpperCase();
-  return /^[A-Z0-9][A-Z0-9-]{2,}$/.test(id)
+  const cleaned = text.trim().replace(/^fcc\s*-?\s*id\s*[:#.-]?\s*/i, "").toUpperCase();
+  // One token, or a grantee code (3 characters, or 5 starting with 2) and a
+  // product code split by a space, as some labels print it. Ordinary product
+  // names like "Apple iPhone 12" don't fit, so they go to a Google search.
+  const split = /^([A-Z0-9]{3}|2[A-Z0-9]{4})\s+([A-Z0-9][A-Z0-9-]*)$/.exec(cleaned);
+  const id = split ? `${split[1]}${split[2]}` : cleaned;
+  return /^[A-Z0-9][A-Z0-9-]{2,}$/.test(id) && /\d/.test(id)
     ? `https://fccid.io/${encodeURIComponent(id)}`
     : `https://www.google.com/search?q=${encodeURIComponent(`FCC ID ${text.trim()}`)}`;
 }

@@ -12,6 +12,7 @@ import { ConvexError } from "convex/values";
 import { CloudWorkspaceSubscriptions, backgroundClerkClient, getClerkToken, objectFrom } from "./cloud-workspace-subscriptions";
 import { createProfileClerkOffscreenController } from "./profile-clerk-controller";
 import { EXTENSION_SCANNER_SIGNAL_URL } from "../domain/mobile-scanner-signal-url";
+import { isHandbookOffscreenRuntimeMessage, isShopifyAuditOffscreenRuntimeMessage } from "../background/messages";
 
 function serializeLogArg(arg: unknown) {
   if (arg instanceof Error) {
@@ -307,18 +308,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     || message.action === "workspaceOffscreenAcknowledgeCursorDelivery"
     || message.action === "extensionSettingsOffscreenGet"
     || message.action === "extensionSettingsOffscreenSave"
-    || message.action === "shopifyAuditOffscreenStatus"
-    || message.action === "shopifyAuditOffscreenStores"
-    || message.action === "shopifyAuditOffscreenConnect"
-    || message.action === "shopifyAuditOffscreenDisconnect"
-    || message.action === "shopifyAuditOffscreenListYesterday"
-    || message.action === "shopifyAuditOffscreenSearchProducts"
-    || message.action === "shopifyAuditOffscreenProductDetails"
-    || message.action === "shopifyAuditOffscreenFrontInventory"
-    || message.action === "shopifyAuditOffscreenHiddenProducts"
-    || message.action === "shopifyAuditOffscreenSetProductHidden"
-    || message.action === "handbookOffscreenList"
-    || message.action === "handbookOffscreenRevealSecret"
+    // Shared with the background's routing, so a new action can't be routed there but dropped here.
+    || isShopifyAuditOffscreenRuntimeMessage(message)
+    || isHandbookOffscreenRuntimeMessage(message)
   ) {
     if (sender.id !== chrome.runtime.id || sender.tab) {
       sendResponse({ success: false, error: "unauthorized_extension_sender" });

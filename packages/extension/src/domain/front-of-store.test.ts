@@ -136,7 +136,8 @@ describe("floor filters and value", () => {
     const splitA = item("D1R1", { id: "gid://shopify/Product/900", price: "20.00", totalInventory: 5 });
     const splitB = item("D1R2", { id: "gid://shopify/Product/900", price: "30.00", totalInventory: 5 });
     const unpriced = item("D1R1", { price: null, currencyCode: null });
-    expect(floorValue([single, splitA, splitB, unpriced])).toEqual({ amount: 350, currencyCode: "USD" });
+    // Each card's totalInventory is its own variant's stock: 100×3 + 20×5 + 30×5.
+    expect(floorValue([single, splitA, splitB, unpriced])).toEqual({ amount: 550, currencyCode: "USD" });
     expect(floorValue([])).toEqual({ amount: 0, currencyCode: null });
   });
 });

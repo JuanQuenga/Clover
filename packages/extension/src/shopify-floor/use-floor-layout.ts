@@ -62,10 +62,20 @@ export function useFloorLayout(shop: string | null) {
     write({ ...layoutsRef.current, [shop]: { ...current, order: [...order] } });
   }, [shop, write]);
 
-  /** Saves the left-to-right item order (variant ids) of one shelf; a no-op when nothing changed. */
-  const saveShelf = useCallback((code: string, variantIds: readonly string[]) => {
+  /**
+   * Saves the left-to-right item order (variant ids) of one shelf, or clears it
+   * with `null`; a no-op when nothing changed.
+   */
+  const saveShelf = useCallback((code: string, variantIds: readonly string[] | null) => {
     if (!shop) return;
     const current = layoutsRef.current[shop] ?? EMPTY_FLOOR_LAYOUT;
+    if (variantIds === null) {
+      if (!(code in current.shelves)) return;
+      const shelves = { ...current.shelves };
+      delete shelves[code];
+      write({ ...layoutsRef.current, [shop]: { ...current, shelves } });
+      return;
+    }
     if ((current.shelves[code] ?? []).join() === variantIds.join()) return;
     write({ ...layoutsRef.current, [shop]: { ...current, shelves: { ...current.shelves, [code]: [...variantIds] } } });
   }, [shop, write]);

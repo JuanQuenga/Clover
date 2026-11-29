@@ -65,7 +65,8 @@ export function FloorLocationsSettings() {
   // Load the store's saved list (or the defaults), and pick up changes made elsewhere.
   useEffect(() => {
     if (!loaded) return;
-    const serialized = JSON.stringify(effective);
+    // Keyed by store too: two stores with the same list must not share an unsaved draft.
+    const serialized = JSON.stringify([shop, effective]);
     if (serialized === lastSaved.current) return;
     lastSaved.current = serialized;
     setRows(toDraft(effective));
@@ -77,7 +78,7 @@ export function FloorLocationsSettings() {
     setRows(next);
     if (rowErrors(next).size) return;
     const list = toLocations(next);
-    lastSaved.current = JSON.stringify(list);
+    lastSaved.current = JSON.stringify([shop, list]);
     save(list);
   };
   const patch = (key: string, change: Partial<DraftRow>) => update(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));

@@ -387,6 +387,26 @@ async function paceAfter(cost: QueryCost | null, sleep: (ms: number) => Promise<
   if (!cost || cost.available >= cost.requested) return;
   await sleep(Math.min(MAX_THROTTLE_WAIT_MS, Math.ceil((cost.requested - cost.available) / cost.restoreRate * 1000)));
 }
+/** A product's variants past the first page of the scan (rare: most listings have one). */
+async function fetchRemainingVariants(shop: string, access: string, productId: string, after: string, sleep: (ms: number) => Promise<void>): Promise<unknown[]> {
+  const variants: unknown[] = [];
+  let cursor: string | null = after;
+  while (cursor !== null) {
+    const { data, cost } = await graphqlWithCost(shop, access, `query FrontVariants($id: ID!, $cursor: String) {
+      product(id: $id) { variants(first: 100, after: $cursor) { nodes { id sku price inventoryQuantity } pageInfo { hasNextPage endCursor } } }
+    }`, { id: productId, cursor });
+    if (data.product === null || data.product === undefined) break;
+    const connection = object(object(data.product).variants);
+    if (!Array.isArray(connection.nodes)) throw new ConvexError("Shopify returned invalid variants.");
+    variants.push(...connection.nodes);
+    const info = object(connection.pageInfo);
+    const next = info.hasNextPage === true ? string(info.endCursor) : null;
+    if (next !== null && next === cursor) throw new ConvexError("Shopify pagination did not advance.");
+    cursor = next;
+    await paceAfter(cost, sleep);
+  }
+  return variants;
+}
 function featuredImageUrl(product: Record<string, unknown>): string | null {
   const media = product.featuredMedia === null || product.featuredMedia === undefined ? null : object(product.featuredMedia);
   const preview = media?.preview === null || media?.preview === undefined ? null : object(media.preview);
@@ -416,7 +436,7 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
     const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventory($cursor: String) {
       ${firstPage ? "currentAppInstallation { accessScopes { handle } }" : ""}
       products(first: ${FRONT_PAGE_SIZE}, after: $cursor, query: "status:active inventory_total:>0", sortKey: UPDATED_AT, reverse: true) {
-        nodes { id legacyResourceId title status totalInventory tags updatedAt variants(first: ${FRONT_VARIANTS}) { nodes { id sku price } } }
+        nodes { id legacyResourceId title status totalInventory tags updatedAt variants(first: ${FRONT_VARIANTS}) { nodes { id sku price inventoryQuantity } pageInfo { hasNextPage endCursor } } }
         pageInfo { hasNextPage endCursor }
       }
     }`, { cursor });
@@ -441,16 +461,25 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
       scannedProducts++;
       // Checkout-tagged listings are held for a sale, like in the audit.
       if (hiddenIds.has(id) || tags.some(tag => typeof tag === "string" && tag.trim().toLowerCase() === "checkout")) continue;
-      const variants = object(product.variants).nodes;
-      if (!Array.isArray(variants)) throw new ConvexError("Shopify returned invalid variants.");
+      const connection = object(product.variants);
+      if (!Array.isArray(connection.nodes)) throw new ConvexError("Shopify returned invalid variants.");
+      let variants: unknown[] = connection.nodes;
+      const variantPage = connection.pageInfo === null || connection.pageInfo === undefined ? null : object(connection.pageInfo);
+      if (variantPage?.hasNextPage === true) {
+        variants = [...variants, ...await fetchRemainingVariants(shop, access, id, string(variantPage.endCursor), sleep)];
+      }
       for (const item of variants) {
         const variant = object(item);
         const sku = typeof variant.sku === "string" ? variant.sku.trim().slice(0, 255) : "";
         const location = parseFrontLocation(sku);
         if (!location) continue;
+        const quantity = typeof variant.inventoryQuantity === "number" && Number.isSafeInteger(variant.inventoryQuantity) ? variant.inventoryQuantity : null;
+        // A sold-out variant isn't on the shelf, even when another variant of the product is in stock.
+        if (quantity !== null && quantity <= 0) continue;
         if (candidates.length >= MAX_FRONT_ITEMS) { truncated = true; break scan; }
         candidates.push({
-          id, variantId: string(variant.id), title: string(product.title), status: string(product.status), totalInventory: inventory,
+          // Each card shows its own variant's stock; without it, only a single-variant product can use the product total.
+          id, variantId: string(variant.id), title: string(product.title), status: string(product.status), totalInventory: quantity ?? (variants.length === 1 ? inventory : 1),
           url: `${admin}${legacyId}`, price: typeof variant.price === "string" && /^\d+(?:\.\d+)?$/.test(variant.price) ? variant.price : null,
           sku, locationCode: location.code, updatedAt: typeof product.updatedAt === "string" ? product.updatedAt : "", tags,
         });
@@ -561,7 +590,11 @@ export async function updateVariantFrontLocation(
   const updated = updatedList
     .map((entry) => object(entry))
     .find((entry) => entry.id === input.variantId);
-  const savedSku = typeof updated?.sku === "string" && updated.sku.trim() ? updated.sku.trim() : nextSku;
+  // Report only what Shopify confirms it saved.
+  if (!updated || typeof updated.sku !== "string") {
+    throw new ConvexError("Shopify didn't confirm the SKU change. Refresh to check where the item is.");
+  }
+  const savedSku = updated.sku.trim();
   return {
     shop,
     productId: input.productId,

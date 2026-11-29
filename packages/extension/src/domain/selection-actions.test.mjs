@@ -38,6 +38,10 @@ test("FCC ID search opens the cleaned ID on fccid.io", () => {
   assert.equal(fccIdSearchUrl("  FCC ID: bcg-e3091a "), "https://fccid.io/BCG-E3091A");
   assert.equal(fccIdSearchUrl("FCCID 2AB3C XYZ12"), "https://fccid.io/2AB3CXYZ12");
   assert.equal(fccIdSearchUrl("iPhone 15 Pro?"), "https://www.google.com/search?q=FCC%20ID%20iPhone%2015%20Pro%3F");
+  assert.equal(fccIdSearchUrl("Apple iPhone 12"), "https://www.google.com/search?q=FCC%20ID%20Apple%20iPhone%2012");
+  assert.equal(fccIdSearchUrl("Pixel 8"), "https://www.google.com/search?q=FCC%20ID%20Pixel%208");
+  assert.equal(fccIdSearchUrl("Charger"), "https://www.google.com/search?q=FCC%20ID%20Charger");
+  assert.equal(fccIdSearchUrl("BCG E3091A"), "https://fccid.io/BCGE3091A");
 });
 
 test("search actions encode selected text and non-search actions have no URL", () => {
