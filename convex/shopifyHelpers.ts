@@ -255,7 +255,8 @@ export type ProductDetails = {
   id: string; title: string; status: string; totalInventory: number; url: string;
   images: string[]; currencyCode: string | null; minPrice: string | null; maxPrice: string | null;
   condition: string | null; vendor: string | null; productType: string | null; descriptionHtml: string;
-  variants: { id: string; title: string; sku: string | null; price: string | null }[];
+  /** Every variant; `inventoryQuantity` is null when Shopify doesn't report one. */
+  variants: { id: string; title: string; sku: string | null; price: string | null; inventoryQuantity: number | null }[];
 };
 export const MAX_COMPARE_PRODUCTS = 8;
 const MAX_DESCRIPTION_HTML = 60000;
@@ -272,7 +273,7 @@ export async function fetchProductDetails(shop: string, access: string, ids: str
         media(first: 12) { nodes { preview { image { url } } } }
         priceRangeV2 { minVariantPrice { amount currencyCode } maxVariantPrice { amount currencyCode } }
         conditionMetafield: metafield(namespace: "custom", key: "condition") { value }
-        variants(first: 20) { nodes { id title sku price } }
+        variants(first: 20) { nodes { id title sku price inventoryQuantity } pageInfo { hasNextPage endCursor } }
       }
     }
   }`, { ids });
@@ -298,8 +299,14 @@ export async function fetchProductDetails(shop: string, access: string, ids: str
     const priceRange = product.priceRangeV2 === null || product.priceRangeV2 === undefined ? null : object(product.priceRangeV2);
     const min = moneyAmount(priceRange?.minVariantPrice);
     const max = moneyAmount(priceRange?.maxVariantPrice);
-    const variants = object(product.variants).nodes;
-    if (!Array.isArray(variants)) throw new ConvexError("Shopify returned invalid variants.");
+    const connection = object(product.variants);
+    if (!Array.isArray(connection.nodes)) throw new ConvexError("Shopify returned invalid variants.");
+    let variants: unknown[] = connection.nodes;
+    // Placing an item on a shelf needs every variant, not just the first page.
+    const variantPage = connection.pageInfo === null || connection.pageInfo === undefined ? null : object(connection.pageInfo);
+    if (variantPage?.hasNextPage === true) {
+      variants = [...variants, ...await fetchRemainingVariants(shop, access, id, string(variantPage.endCursor), sleepFor)];
+    }
     const description = product.descriptionHtml;
     products.push({
       id, title: string(product.title), status: string(product.status), totalInventory: inventory,
@@ -314,7 +321,8 @@ export async function fetchProductDetails(shop: string, access: string, ids: str
         const variant = object(item);
         const sku = typeof variant.sku === "string" && variant.sku.trim() ? variant.sku.trim().slice(0, 255) : null;
         const price = typeof variant.price === "string" && /^\d+(?:\.\d+)?$/.test(variant.price) ? variant.price : null;
-        return { id: string(variant.id), title: typeof variant.title === "string" ? variant.title.slice(0, 255) : "", sku, price };
+        const inventoryQuantity = typeof variant.inventoryQuantity === "number" && Number.isSafeInteger(variant.inventoryQuantity) ? variant.inventoryQuantity : null;
+        return { id: string(variant.id), title: typeof variant.title === "string" ? variant.title.slice(0, 255) : "", sku, price, inventoryQuantity };
       }),
     });
   }
@@ -393,7 +401,7 @@ async function fetchRemainingVariants(shop: string, access: string, productId: s
   let cursor: string | null = after;
   while (cursor !== null) {
     const { data, cost } = await graphqlWithCost(shop, access, `query FrontVariants($id: ID!, $cursor: String) {
-      product(id: $id) { variants(first: 100, after: $cursor) { nodes { id sku price inventoryQuantity } pageInfo { hasNextPage endCursor } } }
+      product(id: $id) { variants(first: 100, after: $cursor) { nodes { id title sku price inventoryQuantity } pageInfo { hasNextPage endCursor } } }
     }`, { id: productId, cursor });
     if (data.product === null || data.product === undefined) break;
     const connection = object(object(data.product).variants);

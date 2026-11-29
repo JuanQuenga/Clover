@@ -24,8 +24,15 @@ type AddFromInventoryDrawerProps = {
     variantId: string;
     currentSku: string;
     targetCode: string;
+    /** The chosen variant's own price and stock (the search row's are for the whole product). */
+    price: string | null;
+    inventoryQuantity: number | null;
   }) => Promise<void>;
 };
+
+/** A variant Shopify reports as having no stock can't go out on a shelf. */
+const soldOut = (variant: ShopifyProductDetails["variants"][number]) =>
+  typeof variant.inventoryQuantity === "number" && variant.inventoryQuantity <= 0;
 
 export function AddFromInventoryDrawer({
   open,
@@ -111,14 +118,20 @@ export function AddFromInventoryDrawer({
 
   const commitVariant = async (
     product: ShopifySearchProduct,
-    variantId: string,
-    currentSku: string,
+    variant: ShopifyProductDetails["variants"][number],
   ) => {
     if (!canWrite) return;
     setPlacingId(product.id);
     setActionError(null);
     try {
-      await onPlaceItem({ product, variantId, currentSku, targetCode: targetShelf });
+      await onPlaceItem({
+        product,
+        variantId: variant.id,
+        currentSku: variant.sku ?? product.sku ?? "",
+        targetCode: targetShelf,
+        price: variant.price,
+        inventoryQuantity: variant.inventoryQuantity ?? null,
+      });
       setVariantPicker(null);
     } catch (cause: unknown) {
       setActionError(cause instanceof Error ? cause.message : "Could not update SKU in Shopify.");
@@ -141,7 +154,8 @@ export function AddFromInventoryDrawer({
       }
       if (details.variants.length === 1) {
         const only = details.variants[0];
-        await commitVariant(product, only.id, only.sku ?? product.sku ?? "");
+        if (soldOut(only)) throw new Error("This product is out of stock.");
+        await commitVariant(product, only);
         return;
       }
       setVariantPicker({ product, details });
@@ -224,6 +238,7 @@ export function AddFromInventoryDrawer({
             <div className="floor-drawer-list">
               {variantPicker.details.variants.map((variant) => {
                 const nextSku = rewriteSkuForFrontLocation(variant.sku, targetShelf);
+                const variantSoldOut = soldOut(variant);
                 return (
                   <div className="floor-drawer-row" key={variant.id}>
                     <div className="floor-drawer-row-info">
@@ -236,9 +251,9 @@ export function AddFromInventoryDrawer({
                     </div>
                     <button
                       className={`floor-btn is-sm${canWrite ? " is-primary" : ""}`}
-                      disabled={!canWrite || placingId === variantPicker.product.id}
-                      title={canWrite ? undefined : "Write access required"}
-                      onClick={() => void commitVariant(variantPicker.product, variant.id, variant.sku ?? "")}
+                      disabled={!canWrite || placingId === variantPicker.product.id || variantSoldOut}
+                      title={variantSoldOut ? "Out of stock" : canWrite ? undefined : "Write access required"}
+                      onClick={() => void commitVariant(variantPicker.product, variant)}
                       type="button"
                     >
                       {!canWrite && <Lock aria-hidden="true" size={12} />}

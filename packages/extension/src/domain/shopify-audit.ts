@@ -29,7 +29,8 @@ export type ShopifyProductDetails = {
   vendor: string | null;
   productType: string | null;
   descriptionHtml: string;
-  variants: Array<{ id: string; title: string; sku: string | null; price: string | null }>;
+  /** `inventoryQuantity` is null (or missing from an older backend) when Shopify doesn't report one. */
+  variants: Array<{ id: string; title: string; sku: string | null; price: string | null; inventoryQuantity?: number | null }>;
 };
 
 export type ShopifyAuditDateRange = {

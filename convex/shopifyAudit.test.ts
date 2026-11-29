@@ -411,6 +411,29 @@ describe("Shopify live product search", () => {
     await expect(fetchProductDetails(shop, "access", ["gid://shopify/Collection/1"])).rejects.toThrow("Compare 1 to 8");
     await expect(fetchProductDetails(shop, "access", [])).rejects.toThrow("Compare 1 to 8");
   });
+  test("product details include every variant and its own stock", async () => {
+    const product = {
+      id: "gid://shopify/Product/5", legacyResourceId: "5", title: "Jacket", status: "ACTIVE", totalInventory: 3,
+      tags: [], vendor: null, productType: null, descriptionHtml: "", media: { nodes: [] }, priceRangeV2: null, conditionMetafield: null,
+      variants: {
+        nodes: [{ id: "gid://shopify/ProductVariant/51", title: "Blue", sku: "J-BLUE", price: "40.00", inventoryQuantity: 0 }],
+        pageInfo: { hasNextPage: true, endCursor: "v-1" },
+      },
+    };
+    const mock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { nodes: [product] } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { product: { variants: {
+        nodes: [{ id: "gid://shopify/ProductVariant/52", title: "Red", sku: "J-RED", price: "45.00", inventoryQuantity: 3 }],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      } } } })));
+    vi.stubGlobal("fetch", mock);
+    const [details] = await fetchProductDetails(shop, "access", ["gid://shopify/Product/5"]);
+    expect(details.variants).toEqual([
+      { id: "gid://shopify/ProductVariant/51", title: "Blue", sku: "J-BLUE", price: "40.00", inventoryQuantity: 0 },
+      { id: "gid://shopify/ProductVariant/52", title: "Red", sku: "J-RED", price: "45.00", inventoryQuantity: 3 },
+    ]);
+    expect(JSON.parse(String(mock.mock.calls[1][1]?.body)).variables).toEqual({ id: "gid://shopify/Product/5", cursor: "v-1" });
+  });
   test("requires the connected account and does not expose its token", async () => {
     const t = convexTest(schema, modules);
     await expect(t.action(search, { query: "phone" })).rejects.toThrow("Sign in");

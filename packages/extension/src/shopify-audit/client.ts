@@ -104,7 +104,8 @@ export async function getShopifyProductDetails(productIds: string[], requestedSh
       || !optionalText(product.condition, 200) || !optionalText(product.vendor, 255) || !optionalText(product.productType, 255)
       || typeof product.descriptionHtml !== "string" || !Array.isArray(product.variants)
       || !product.variants.every((variant) => variant && typeof variant.id === "string" && typeof variant.title === "string"
-        && optionalText(variant.sku, 255) && optionalAmount(variant.price))) {
+        && optionalText(variant.sku, 255) && optionalAmount(variant.price)
+        && (variant.inventoryQuantity === undefined || variant.inventoryQuantity === null || Number.isSafeInteger(variant.inventoryQuantity)))) {
       throw new Error("Shopify returned an invalid product.");
     }
     return product as ShopifyProductDetails;

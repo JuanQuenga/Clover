@@ -337,6 +337,8 @@ export function ShopifyFloorPage() {
     variantId: string;
     currentSku: string;
     targetCode: string;
+    price: string | null;
+    inventoryQuantity: number | null;
   }) => {
     if (!shop) return;
     const requestShop = shop;
@@ -349,10 +351,11 @@ export function ShopifyFloorPage() {
       variantId: updated.variantId,
       title: input.product.title,
       status: input.product.status,
-      totalInventory: input.product.totalInventory,
+      // The chosen variant's stock and price; the search result's are for the whole product.
+      totalInventory: input.inventoryQuantity ?? input.product.totalInventory,
       url: input.product.url,
       imageUrl: input.product.imageUrl,
-      price: input.product.price,
+      price: input.price ?? input.product.price,
       currencyCode: input.product.currencyCode,
       condition: input.product.condition,
       sku: updated.sku,
