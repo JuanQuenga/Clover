@@ -43,9 +43,11 @@ describe("SKU locations", () => {
   test("parses trailing codes case-insensitively (including s1R1)", () => {
     expect(parseFrontLocation("12345-S1R1")?.code).toBe("S1R1");
     expect(parseFrontLocation("IP13-128-s1R1")?.code).toBe("S1R1");
-    expect(parseFrontLocation("PM-99812 d1r4")?.code).toBe("D1R4");
-    expect(parseFrontLocation("ABC_C2R2")?.unitId).toBe("C2");
-    expect(parseFrontLocation("10042F1R3")?.row).toBe(3);
+    expect(parseFrontLocation("PM-99812-d1r4")?.code).toBe("D1R4");
+    expect(parseFrontLocation("MI01-9028B-C2R2")?.unitId).toBe("C2");
+    // The code must follow a dash.
+    expect(parseFrontLocation("10042F1R3")).toBeNull();
+    expect(parseFrontLocation("ABC_C2R2")).toBeNull();
     expect(parseFrontLocation("SPEAKERS1R1")).toBeNull();
   });
 

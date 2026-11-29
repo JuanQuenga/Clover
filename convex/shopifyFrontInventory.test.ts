@@ -43,19 +43,18 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("front-of-store SKU locations", () => {
-  test("reads the trailing location code after common separators or digits", () => {
+  test("reads the trailing location code after a dash", () => {
     expect(parseFrontLocation("12345-S1R1")).toEqual({ code: "S1R1", type: "S", unit: 1, row: 1, unitId: "S1", index: 6 });
-    expect(parseFrontLocation("PM-99812 D1R4")).toMatchObject({ code: "D1R4", unitId: "D1", index: 9 });
-    expect(parseFrontLocation("ABC_C2R2")).toMatchObject({ code: "C2R2", type: "C", unit: 2, row: 2, index: 4 });
-    expect(parseFrontLocation("10042F1R3")).toMatchObject({ code: "F1R3", type: "F", index: 5 });
-    expect(parseFrontLocation(" ipad/s12r3 ")).toMatchObject({ code: "S12R3", unit: 12, row: 3, index: 5 });
+    expect(parseFrontLocation("MI01-9028B-C1R1")).toMatchObject({ code: "C1R1", type: "C", unit: 1, row: 1, index: 11 });
+    expect(parseFrontLocation(" ipad-s12r3 ")).toMatchObject({ code: "S12R3", unit: 12, row: 3, index: 5 });
     expect(parseFrontLocation("S1R2")).toMatchObject({ code: "S1R2", index: 0 });
     expect(parseFrontLocation("IP13-s1R1")).toMatchObject({ code: "S1R1", type: "S", unit: 1, row: 1, index: 5 });
     expect(parseFrontLocation("X-D01R04")).toMatchObject({ code: "D1R4", index: 2 });
   });
   test("rewrites or appends trailing shelf codes cleanly", () => {
     expect(rewriteSkuForFrontLocation("IP13-128-s1R1", "D1R2")).toBe("IP13-128-D1R2");
-    expect(rewriteSkuForFrontLocation("10042F1R1", "c2r2")).toBe("10042C2R2");
+    // No dash: a supplier number that ends like a code is kept, and the location is added after it.
+    expect(rewriteSkuForFrontLocation("CAM-12C2R2", "s1r1")).toBe("CAM-12C2R2-S1R1");
     expect(rewriteSkuForFrontLocation("S1R1", "D1R4")).toBe("D1R4");
     expect(rewriteSkuForFrontLocation("PS5-SLIM-001", "S1R2")).toBe("PS5-SLIM-001-S1R2");
     expect(rewriteSkuForFrontLocation("PS5-SLIM-", "S1R2")).toBe("PS5-SLIM-S1R2");
@@ -63,7 +62,7 @@ describe("front-of-store SKU locations", () => {
     expect(() => rewriteSkuForFrontLocation("ABC", "BAD")).toThrow("Invalid front-of-house location code");
   });
   test("ignores codes inside words, missing parts, zeros, and other letters", () => {
-    for (const sku of [null, undefined, "", "IPHONE-13", "CLASS1R1", "S1R1-USED", "S1-R1", "SR1", "S1R", "X1R1", "S0R1", "S1R0", "D100R1", "PROCASES1R1"]) {
+    for (const sku of [null, undefined, "", "IPHONE-13", "CLASS1R1", "S1R1-USED", "S1-R1", "SR1", "S1R", "X1R1", "S0R1", "S1R0", "D100R1", "PROCASES1R1", "10042F1R3", "CAM-12C2R2", "PM-99812 D1R4", "ABC_C2R2", "ipad/s12r3"]) {
       expect(parseFrontLocation(sku)).toBeNull();
     }
   });
@@ -79,7 +78,7 @@ describe("front-of-store inventory scan", () => {
         node("4", [{ sku: "TV-C2R2" }]),
       ], "cursor-1", undefined, ALL_SCOPES))
       .mockResolvedValueOnce(page([
-        node("5", [{ sku: "10042F1R3", price: null }, { sku: "10042-S2R1", price: "20.00" }], { tags: ["condition: Used - Good"] }),
+        node("5", [{ sku: "10042-F1R3", price: null }, { sku: "10042-S2R1", price: "20.00" }], { tags: ["condition: Used - Good"] }),
         node("1", [{ sku: "IP13-S1R1" }]),
       ], null))
       .mockResolvedValueOnce(details([detail("1", { conditionMetafield: { value: "Like New" } }), detail("5", { featuredMedia: null })]));
@@ -88,7 +87,7 @@ describe("front-of-store inventory scan", () => {
     expect(result).toMatchObject({ shop, truncated: false, scannedProducts: 5, canWrite: true });
     expect(result.items.map(item => [item.id, item.sku, item.locationCode])).toEqual([
       ["gid://shopify/Product/1", "IP13-S1R1", "S1R1"],
-      ["gid://shopify/Product/5", "10042F1R3", "F1R3"],
+      ["gid://shopify/Product/5", "10042-F1R3", "F1R3"],
       ["gid://shopify/Product/5", "10042-S2R1", "S2R1"],
     ]);
     expect(result.items[0]).toEqual({

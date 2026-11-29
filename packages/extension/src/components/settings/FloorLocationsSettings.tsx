@@ -94,7 +94,7 @@ export function FloorLocationsSettings() {
       <div>
         <h2 className="text-2xl font-bold">Retail locations</h2>
         <p className="text-muted-foreground">
-          The fixtures on your sales floor, one column each on the Retail page. A product's location is the end of its SKU:
+          The fixtures on your sales floor, one column each on the Retail page. A product's location is the end of its SKU, after a dash:
           {" "}<code className="rounded bg-muted px-1 py-0.5 text-xs">MI01-9028B-<b>C1R2</b></code> is location <b>C1</b>, shelf 2 (shelf 1 is the top).
         </p>
       </div>

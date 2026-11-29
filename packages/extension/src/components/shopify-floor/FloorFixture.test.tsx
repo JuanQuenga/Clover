@@ -79,7 +79,7 @@ test("filtered views show only matching shelves", () => {
 });
 
 test("highlights the location suffix of a SKU including mixed case like s1R1", () => {
-  expect(renderToStaticMarkup(<FloorSku sku="PM-99812 D1R4" />)).toBe('<code class="floor-sku" title="PM-99812 D1R4"><span>PM-99812 </span><mark>D1R4</mark></code>');
+  expect(renderToStaticMarkup(<FloorSku sku="PM-99812-D1R4" />)).toBe('<code class="floor-sku" title="PM-99812-D1R4"><span>PM-99812-</span><mark>D1R4</mark></code>');
   expect(renderToStaticMarkup(<FloorSku sku="IP13-128-s1R1" />)).toContain("<span>IP13-128-</span><mark>s1R1</mark>");
   expect(renderToStaticMarkup(<FloorSku sku="PLAIN" />)).toBe('<code class="floor-sku">PLAIN</code>');
 });

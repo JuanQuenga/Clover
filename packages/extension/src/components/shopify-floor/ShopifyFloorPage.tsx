@@ -955,7 +955,7 @@ export function ShopifyFloorPage() {
           <div className="floor-message" role="alert">
             <Store aria-hidden="true" size={28} />
             <strong>{stores.error ? "Couldn’t check Shopify" : "Connect Shopify first"}</strong>
-            <span>{stores.error ?? "Retail maps in-stock products by the location code at the end of their SKU, like S1R1 or D1R4."}</span>
+            <span>{stores.error ?? "Retail maps in-stock products by the location code at the end of their SKU, after a dash, like MI01-9028B-S1R1."}</span>
             <div className="floor-message-actions">
               {stores.error && (
                 <button className="floor-btn" onClick={() => void stores.refresh().catch(() => undefined)} type="button">

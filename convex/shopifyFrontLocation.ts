@@ -1,6 +1,6 @@
 /**
  * Front-of-store locations live at the end of a variant SKU as
- * `<Fixture><Unit>R<Row>`, e.g. `12345-S1R1` or `10042F1R3`.
+ * `-<Fixture><Unit>R<Row>`, e.g. `MI01-9028B-C1R1`.
  * Shared by the Convex scan and the extension's floor map.
  */
 export type FrontFixtureType = "S" | "F" | "D" | "C";
@@ -17,9 +17,9 @@ export type FrontLocation = {
   index: number;
 };
 
-// The code must be the whole SKU or follow a separator or a digit, so words
-// ending in letters like "...ACS1R1" never count as a location.
-const LOCATION = /(?:^|[\s\-_.\/#:|,;]|(?<=\d))([SFDC])0*([1-9]\d?)R0*([1-9]\d?)$/i;
+// The code must be the whole SKU or follow a dash, so a supplier part number
+// that happens to end like a code ("CAM-12C2R2", "SPEAKERS1R1") never counts.
+const LOCATION = /(?:^|-)([SFDC])0*([1-9]\d?)R0*([1-9]\d?)$/i;
 
 export function parseFrontLocation(sku: string | null | undefined): FrontLocation | null {
   if (typeof sku !== "string") return null;
@@ -29,7 +29,7 @@ export function parseFrontLocation(sku: string | null | undefined): FrontLocatio
   const type = match[1].toUpperCase() as FrontFixtureType;
   const unit = Number(match[2]);
   const row = Number(match[3]);
-  const index = value.length - match[0].replace(/^[\s\-_.\/#:|,;]/, "").length;
+  const index = value.length - match[0].replace(/^-/, "").length;
   return { code: `${type}${unit}R${row}`, type, unit, row, unitId: `${type}${unit}`, index };
 }
 
@@ -50,7 +50,7 @@ export function rewriteSkuForFrontLocation(
   const existing = parseFrontLocation(value);
   const next = existing
     ? `${value.slice(0, existing.index)}${target.code}`
-    : /[\s\-_.\/#:|,;]$/.test(value)
+    : value.endsWith("-")
       ? `${value}${target.code}`
       : `${value}-${target.code}`;
   if (next.length > 255) {
