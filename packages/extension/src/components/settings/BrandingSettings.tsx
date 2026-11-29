@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { RotateCcw, Upload } from "lucide-react";
+import { requestPrefSync } from "../../pref-sync/request";
 import {
   DEFAULT_EXTENSION_BRAND_NAME,
   EXTENSION_BRAND_PRESETS,
@@ -57,6 +58,8 @@ export function BrandingSettings({
   saveBrand,
   resetBrand,
 }: BrandingSettingsProps) {
+  // The name and icon follow the account: show the latest saved on another computer.
+  useEffect(() => requestPrefSync(), []);
   const [nameInput, setNameInput] = useState(settings.name);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -293,7 +296,7 @@ export function BrandingSettings({
           )}
 
           <p className="text-xs text-muted-foreground">
-            Saved on this browser. Note: Chrome keeps the published manifest name and icon on{" "}
+            Syncs to every computer you’re signed in to. Note: Chrome keeps the published manifest name and icon on{" "}
             <code>chrome://extensions</code>, while the toolbar button, pages, and popups update immediately.
           </p>
         </div>

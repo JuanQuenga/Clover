@@ -1,6 +1,8 @@
 import { ShopifyFloorPage } from "@/src/components/shopify-floor/ShopifyFloorPage";
 import { parseFrontLocation, rewriteSkuForFrontLocation, type FrontItem } from "@/src/domain/front-of-store";
 import { shop, shopifyStatus } from "../fixtures/shopify";
+import { ACTIVE_CLERK_SUBJECT_KEY } from "@/src/cloud-scanner/active-account";
+import { floorCacheKey } from "@/src/shopify-floor/floor-cache";
 import { waitFor } from "../dom";
 import { defineScenario } from "../scenario";
 
@@ -109,6 +111,15 @@ const mockSkus = new Map<string, string>([
   ...backOfHouseCatalog.map((item): [string, string] => [item.variantId, item.sku]),
 ]);
 
+/**
+ * ?cached=1: a scan from an earlier visit is saved in this browser, and the
+ * connection check and fresh scan never answer, to show Retail opening from its cache.
+ */
+const cached = new URLSearchParams(location.search).get("cached") === "1";
+const never = () => new Promise<never>(() => undefined);
+/** ?loading=1: a first visit (nothing saved) whose scan never answers, to show the loading lanes. */
+const loading = new URLSearchParams(location.search).get("loading") === "1";
+
 /** ?readonly=1: the store granted read access only, so products can't move between shelves. */
 const readOnly = new URLSearchParams(location.search).get("readonly") === "1";
 /** Shelf moves sent to Shopify, for checking that blocked drops never reach it. */
@@ -116,12 +127,24 @@ const setFrontLocationCalls: unknown[] = [];
 (window as unknown as { __shopifySetFrontLocationCalls: unknown[] }).__shopifySetFrontLocationCalls = setFrontLocationCalls;
 
 export default defineScenario({
-  description: "Front of House floor with live drag-and-drop and Add from Inventory (?drawer=1 opens the drawer; ?labels=1 uses labelled locations from Settings; ?readonly=1 simulates a store without write access)",
+  description: "Front of House floor with live drag-and-drop and Add from Inventory (?drawer=1 opens the drawer; ?labels=1 uses labelled locations from Settings; ?readonly=1 simulates a store without write access; ?cached=1 opens from a saved scan while Shopify loads; ?loading=1 shows the first-visit loading lanes)",
   viewport: { width: 1360, height: 960 },
   fullPage: true,
   chrome: {
     // ?labels=1: locations configured in Settings, with labels; C2 removed (it still shows, marked "Not in settings").
-    storage: new URLSearchParams(location.search).get("labels") === "1"
+    storage: cached
+      ? {
+        local: {
+          shopifyActiveShop: shop,
+          [ACTIVE_CLERK_SUBJECT_KEY]: "user_preview",
+          [floorCacheKey(shop)]: {
+            inventory: { shop, items: initialItems, truncated: false, scannedProducts: 412, canWrite: !readOnly },
+            loadedAt: Date.now() - 20 * 60 * 1000,
+            account: "user_preview",
+          },
+        },
+      }
+      : new URLSearchParams(location.search).get("labels") === "1"
       ? {
         local: {
           shopifyFloorLocations: {
@@ -137,8 +160,8 @@ export default defineScenario({
       }
       : undefined,
     messages: {
-      shopifyAuditStatus: shopifyStatus,
-      shopifyAuditFrontInventory: () => ({
+      shopifyAuditStatus: cached ? never : shopifyStatus,
+      shopifyAuditFrontInventory: () => cached || loading ? never() : ({
         success: true,
         value: { shop, items: initialItems, truncated: false, scannedProducts: 412, canWrite: !readOnly },
       }),
@@ -212,7 +235,7 @@ export default defineScenario({
   },
   render: () => <ShopifyFloorPage />,
   act: async (params) => {
-    await waitFor(".floor-unit:not(.floor-unit-skeleton)");
+    await waitFor(loading ? ".floor-item.is-skeleton" : ".floor-item:not(.is-skeleton)");
     const images = [...document.querySelectorAll<HTMLImageElement>(".floor-item-photo img")];
     for (const image of images) image.loading = "eager";
     await Promise.all(images.map((image) => (image.complete ? null : new Promise((resolve) => { image.onload = image.onerror = resolve; }))));

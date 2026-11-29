@@ -168,6 +168,42 @@ describe("front-of-store inventory scan", () => {
     expect(pages).toBe(MAX_FRONT_ITEMS / 500 + 1);
   });
 
+  test("loads details for each full batch while the scan continues, with small photos", async () => {
+    const calls: string[] = [];
+    let firstBatchRequested!: () => void;
+    const firstBatch = new Promise<void>((resolve) => { firstBatchRequested = resolve; });
+    const mock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body)) as { variables: { ids?: string[]; cursor?: string | null } };
+      if (variables.ids) {
+        calls.push(`details:${variables.ids.length}`);
+        firstBatchRequested();
+        return details(variables.ids.map(id => detail(id.split("/").pop() ?? "")));
+      }
+      calls.push(`page:${variables.cursor ?? "first"}`);
+      if (!variables.cursor) return page(Array.from({ length: 100 }, (_, index) => node(String(index + 1), [{ sku: `A-S1R${(index % 3) + 1}` }])), "cursor-1");
+      // The second page answers only once the first batch's details are on their way.
+      await firstBatch;
+      return page(Array.from({ length: 30 }, (_, index) => node(String(index + 101), [{ sku: "B-D1R1" }])), null);
+    });
+    vi.stubGlobal("fetch", mock);
+    const result = await fetchFrontInventory(shop, "access", new Set(), noSleep);
+    expect(calls).toEqual(["page:first", "page:cursor-1", "details:100", "details:30"]);
+    expect(result.items).toHaveLength(130);
+    expect(result.items.every(item => item.imageUrl !== null && item.currencyCode === "USD")).toBe(true);
+    expect(body(mock, 2).query).toContain("url(transform: { maxWidth: 400, maxHeight: 400 })");
+  });
+
+  test("fails when a details batch fails, after the scan", async () => {
+    const mock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body)) as { variables: { ids?: string[]; cursor?: string | null } };
+      if (variables.ids) return json({ errors: [{ message: "boom", extensions: { code: "INTERNAL" } }] });
+      if (!variables.cursor) return page(Array.from({ length: 100 }, (_, index) => node(String(index + 1), [{ sku: "A-S1R1" }])), "cursor-1");
+      return page([], null);
+    });
+    vi.stubGlobal("fetch", mock);
+    await expect(fetchFrontInventory(shop, "access", new Set(), noSleep)).rejects.toThrow();
+  });
+
   test("waits for Shopify's query budget between pages", async () => {
     const cost = { requestedQueryCost: 802, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 302, restoreRate: 100 } };
     vi.stubGlobal("fetch", vi.fn<typeof fetch>()
@@ -178,6 +214,23 @@ describe("front-of-store inventory scan", () => {
     await fetchFrontInventory(shop, "access", new Set(), sleep);
     expect(sleep).toHaveBeenCalledTimes(1);
     expect(sleep).toHaveBeenCalledWith(5000);
+  });
+
+  test("details batches share the scan's query budget", async () => {
+    // After the first page the bucket holds 500 points and refills 50 a second; the next page reserves 400.
+    const cost = { requestedQueryCost: 400, throttleStatus: { maximumAvailable: 1000, currentlyAvailable: 500, restoreRate: 50 } };
+    const mock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const { variables } = JSON.parse(String(init?.body)) as { variables: { ids?: string[]; cursor?: string | null } };
+      if (variables.ids) return details(variables.ids.map(id => detail(id.split("/").pop() ?? "")));
+      if (!variables.cursor) return page(Array.from({ length: 100 }, (_, index) => node(String(index + 1), [{ sku: "A-S1R1" }])), "cursor-1", { cost });
+      return page([], null, { cost });
+    });
+    vi.stubGlobal("fetch", mock);
+    const sleep = vi.fn(async (_ms: number) => undefined);
+    await fetchFrontInventory(shop, "access", new Set(), sleep);
+    // The page fits; the details batch running beside it (about 300 points) waits for the rest to refill.
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0][0]).toBeGreaterThanOrEqual(3900);
   });
 
   test("rejects malformed product pages", async () => {

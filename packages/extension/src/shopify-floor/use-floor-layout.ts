@@ -11,7 +11,8 @@ type Layouts = Record<string, FloorLayout>;
 
 /**
  * Per-store visual layout (lane order and each shelf's item order), saved in
- * chrome.storage.local. Never touches Shopify. Callers save finished gestures
+ * chrome.storage.local and synced per store by the background (pref-sync-controller).
+ * Never touches Shopify. Callers save finished gestures
  * only (a drop, a key press), so storage is never written mid-drag.
  */
 export function useFloorLayout(shop: string | null) {

@@ -67,6 +67,15 @@ const shopifyListHiddenProductsReference = makeFunctionReference<
 const shopifySetProductHiddenReference = makeFunctionReference<
   "mutation", { productId: string; title: string; hidden: boolean; shop?: string }, null
 >("shopifyAudit:setProductHidden");
+type SyncedPref = { value: string; editedAt: number };
+const getRetailPrefsReference = makeFunctionReference<
+  "query", { shop: string }, { layout: SyncedPref | null; locations: SyncedPref | null } | null
+>("prefSync:getRetailPrefs");
+const setRetailPrefReference = makeFunctionReference<
+  "mutation", { shop: string; field: "layout" | "locations"; value: string; editedAt: number; live?: boolean }, SyncedPref
+>("prefSync:setRetailPref");
+const getBrandPrefReference = makeFunctionReference<"query", Record<string, never>, SyncedPref | null>("prefSync:getBrandPref");
+const setBrandPrefReference = makeFunctionReference<"mutation", { value: string; editedAt: number; live?: boolean }, SyncedPref>("prefSync:setBrandPref");
 // Without a shop, the backend uses the account's first-connected store.
 const forShop = (shop: string | undefined) => (shop ? { shop } : {});
 
@@ -629,6 +638,31 @@ export class CloudWorkspaceSubscriptions {
   async setShopifyProductHidden(productId: string, title: string, hidden: boolean, shop?: string) {
     await this.requireSignedIn("Sign in to Clover before managing Shopify.");
     return this.client.mutation(shopifySetProductHiddenReference, { productId, title, hidden, ...forShop(shop) });
+  }
+
+  async getRetailPrefs(shop: string) {
+    await this.requireSignedIn("Sign in to Clover to sync Retail.");
+    return this.client.query(getRetailPrefsReference, { shop });
+  }
+
+  async setRetailPref(shop: string, field: "layout" | "locations", value: string, editedAt: number, live: boolean) {
+    await this.requireSignedIn("Sign in to Clover to sync Retail.");
+    return this.client.mutation(setRetailPrefReference, { shop, field, value, editedAt, live });
+  }
+
+  // The brand belongs to an account, so its answers say which one, and are refused if the account changed meanwhile.
+  async getBrandPref() {
+    const account = await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.");
+    const synced = await this.client.query(getBrandPrefReference, {});
+    if (this.clientAuthSubject() !== account) throw new Error("Clover account changed. Try again.");
+    return { account, synced };
+  }
+
+  // `account`: the account the edit was made under; it's only saved to that account.
+  async setBrandPref(value: string, editedAt: number, live: boolean, account?: string) {
+    const current = await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.");
+    if (account !== undefined && account !== current) throw new Error("Clover account changed.");
+    return { account: current, synced: await this.client.mutation(setBrandPrefReference, { value, editedAt, live }) };
   }
 
   // Runs a handbook call only as the account the background currently knows about.

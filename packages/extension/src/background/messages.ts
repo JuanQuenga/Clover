@@ -192,6 +192,18 @@ export function isHandbookOffscreenRuntimeMessage(value: unknown): boolean {
   return action !== null && HANDBOOK_OFFSCREEN_ACTIONS.has(action);
 }
 
+const PREF_SYNC_OFFSCREEN_ACTIONS = new Set([
+  "prefSyncOffscreenGetRetail",
+  "prefSyncOffscreenSetRetail",
+  "prefSyncOffscreenGetBrand",
+  "prefSyncOffscreenSetBrand",
+]);
+
+export function isPrefSyncOffscreenRuntimeMessage(value: unknown): boolean {
+  const action = getMessageAction(value);
+  return action !== null && PREF_SYNC_OFFSCREEN_ACTIONS.has(action);
+}
+
 export function parseMessageRecord(value: unknown): MessageRecord | null {
   return isMessageRecord(value) ? value : null;
 }

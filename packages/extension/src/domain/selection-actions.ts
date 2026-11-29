@@ -124,7 +124,7 @@ export function selectionActionUrl(action: SelectionAction, text: string): strin
   }
 }
 
-/** Opens fccid.io for the selected FCC ID, dropping an "FCC ID:" label and spaces. Falls back to Google when nothing ID-like is left. */
+/** Opens fccid.io for the selected FCC ID, dropping an "FCC ID:" label and spaces. Falls back to a Google search for "FCC ID for <selection>" when nothing ID-like is left. */
 export function fccIdSearchUrl(text: string): string {
   const cleaned = text.trim().replace(/^fcc\s*-?\s*id\s*[:#.-]?\s*/i, "").toUpperCase();
   // One token, or a grantee code (3 characters, or 5 starting with 2) and a
@@ -134,7 +134,7 @@ export function fccIdSearchUrl(text: string): string {
   const id = split ? `${split[1]}${split[2]}` : cleaned;
   return /^[A-Z0-9][A-Z0-9-]{2,}$/.test(id) && /\d/.test(id)
     ? `https://fccid.io/${encodeURIComponent(id)}`
-    : `https://www.google.com/search?q=${encodeURIComponent(`FCC ID ${text.trim()}`)}`;
+    : `https://www.google.com/search?q=${encodeURIComponent(`FCC ID for ${text.trim()}`)}`;
 }
 
 export function linkToTextHighlight(pageUrl: string, selectedText: string): string | null {

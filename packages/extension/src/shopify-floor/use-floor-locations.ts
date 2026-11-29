@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { requestPrefSync } from "../pref-sync/request";
 import {
   normalizeFloorLocations,
   parseFloorLocationsState,
@@ -18,6 +19,15 @@ export function useFloorLocations(shop: string | null) {
   const [stored, setStored] = useState<Stored>({});
   const [loaded, setLoaded] = useState(false);
   const storedRef = useRef<Stored>(stored);
+
+  // The store's locations and layout are shared through the account: fetch the latest on open and on return to the tab.
+  useEffect(() => {
+    if (!shop) return;
+    requestPrefSync(shop);
+    const onVisible = () => { if (document.visibilityState === "visible") requestPrefSync(shop); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [shop]);
 
   useEffect(() => {
     let active = true;

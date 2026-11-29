@@ -53,6 +53,24 @@ export default defineSchema({
   })
     .index("by_ownerTokenIdentifier_and_shop_and_productId", ["ownerTokenIdentifier", "shop", "productId"])
     .index("by_shop", ["shop"]),
+  /**
+   * Retail setup shared by everyone connected to a store: its locations from
+   * Settings and its saved layout (section and product order), as JSON.
+   * `editedAt` is when the edit was made; the latest edit wins.
+   */
+  retailFloorPrefs: defineTable({
+    shop: v.string(),
+    field: v.union(v.literal("layout"), v.literal("locations")),
+    value: v.string(),
+    editedAt: v.number(),
+    updatedBy: v.string(),
+  }).index("by_shop_and_field", ["shop", "field"]),
+  /** The toolbar name and icon an account picked, as JSON, applied on every computer it signs in to. */
+  extensionBrandPrefs: defineTable({
+    ownerTokenIdentifier: v.string(),
+    value: v.string(),
+    editedAt: v.number(),
+  }).index("by_ownerTokenIdentifier", ["ownerTokenIdentifier"]),
   shopifyOAuthStates: defineTable({
     ownerTokenIdentifier: v.string(),
     shop: v.string(),

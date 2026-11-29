@@ -12,7 +12,7 @@ import { ConvexError } from "convex/values";
 import { CloudWorkspaceSubscriptions, backgroundClerkClient, getClerkToken, objectFrom } from "./cloud-workspace-subscriptions";
 import { createProfileClerkOffscreenController } from "./profile-clerk-controller";
 import { EXTENSION_SCANNER_SIGNAL_URL } from "../domain/mobile-scanner-signal-url";
-import { isHandbookOffscreenRuntimeMessage, isShopifyAuditOffscreenRuntimeMessage } from "../background/messages";
+import { isHandbookOffscreenRuntimeMessage, isPrefSyncOffscreenRuntimeMessage, isShopifyAuditOffscreenRuntimeMessage } from "../background/messages";
 
 function serializeLogArg(arg: unknown) {
   if (arg instanceof Error) {
@@ -311,6 +311,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // Shared with the background's routing, so a new action can't be routed there but dropped here.
     || isShopifyAuditOffscreenRuntimeMessage(message)
     || isHandbookOffscreenRuntimeMessage(message)
+    || isPrefSyncOffscreenRuntimeMessage(message)
   ) {
     if (sender.id !== chrome.runtime.id || sender.tab) {
       sendResponse({ success: false, error: "unauthorized_extension_sender" });
@@ -419,6 +420,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           optionalShop(message.shop),
         ),
       );
+    }
+    if (message.action === "prefSyncOffscreenGetRetail" || message.action === "prefSyncOffscreenSetRetail") {
+      if (typeof message.shop !== "string" || !message.shop) {
+        sendResponse({ success: false, error: "invalid_shopify_shop" });
+        return false;
+      }
+      if (message.action === "prefSyncOffscreenGetRetail") {
+        return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.getRetailPrefs(message.shop));
+      }
+      if ((message.field !== "layout" && message.field !== "locations") || typeof message.value !== "string" || typeof message.editedAt !== "number") {
+        sendResponse({ success: false, error: "invalid_synced_pref" });
+        return false;
+      }
+      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.setRetailPref(message.shop, message.field, message.value, message.editedAt, message.live === true));
+    }
+    if (message.action === "prefSyncOffscreenGetBrand") {
+      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.getBrandPref());
+    }
+    if (message.action === "prefSyncOffscreenSetBrand") {
+      if (typeof message.value !== "string" || typeof message.editedAt !== "number") {
+        sendResponse({ success: false, error: "invalid_synced_pref" });
+        return false;
+      }
+      return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.setBrandPref(message.value, message.editedAt, message.live === true, typeof message.account === "string" && message.account ? message.account : undefined));
     }
     if (message.action === "shopifyAuditOffscreenHiddenProducts") {
       return sendWorkspaceOperation(sendResponse, cloudWorkspaceSubscriptions.listHiddenShopifyProducts(optionalShop(message.shop)));

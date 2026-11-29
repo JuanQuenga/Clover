@@ -387,9 +387,32 @@ export const MAX_FRONT_PAGES = 50;
 /** More shelf spots than a store floor holds, and keeps the response small. */
 export const MAX_FRONT_ITEMS = 2000;
 const FRONT_DETAIL_BATCH = 100;
+/** Retail cards are under 200px wide; 400px covers 2x screens at a fraction of the original photo's size. */
+const FRONT_PHOTO_PX = 400;
 const MAX_THROTTLE_WAIT_MS = 10000;
+const DETAIL_POINTS_PER_PRODUCT = 3;
 
 const sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/**
+ * Shopify's query budget as last reported, shared by requests that overlap
+ * (the scan and its details batches): each reserves its expected cost before
+ * it's sent, waiting until the bucket, refilling at its restore rate, covers it.
+ */
+function createQueryBudget(sleep: (ms: number) => Promise<void>, now: () => number = Date.now) {
+  let bucket: { available: number; restoreRate: number; at: number } | null = null;
+  return {
+    note(cost: QueryCost | null) {
+      if (cost) bucket = { available: cost.available, restoreRate: cost.restoreRate, at: now() };
+    },
+    async reserve(points: number) {
+      if (!bucket || points <= 0) return;
+      const at = now();
+      const available = bucket.available + (at - bucket.at) / 1000 * bucket.restoreRate;
+      bucket = { ...bucket, available: available - points, at };
+      if (available < points) await sleep(Math.min(MAX_THROTTLE_WAIT_MS, Math.ceil((points - available) / bucket.restoreRate * 1000)));
+    },
+  };
+}
 /** Waits until Shopify's bucket can afford another request like the last one. */
 async function paceAfter(cost: QueryCost | null, sleep: (ms: number) => Promise<void>) {
   if (!cost || cost.available >= cost.requested) return;
@@ -425,8 +448,9 @@ function featuredImageUrl(product: Record<string, unknown>): string | null {
 
 /**
  * In-stock active products whose variant SKUs end in a front-of-store location.
- * Scans cheaply first (SKUs only), then loads photos and conditions for matches,
- * so a large catalog costs a fraction of loading everything.
+ * Scans cheaply (SKUs only) and loads photos and conditions for the matches in
+ * batches alongside the scan, so a large catalog costs a fraction of loading
+ * everything and the details add little time after the last page.
  */
 export async function fetchFrontInventory(shop: string, access: string, hiddenIds: ReadonlySet<string> = new Set(), sleep: (ms: number) => Promise<void> = sleepFor): Promise<FrontInventory> {
   type Candidate = Omit<FrontItem, "imageUrl" | "currencyCode" | "condition"> & { tags: unknown[] };
@@ -438,6 +462,46 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
   let truncated = false;
   const seen = new Set<string>();
   let canWrite = false;
+  // Photos, conditions, and the store currency for the matches, loaded in batches while the scan goes on.
+  const tagsById = new Map<string, unknown[]>();
+  const details = new Map<string, { imageUrl: string | null; condition: string | null }>();
+  let currencyCode: string | null = null;
+  let requestedDetails = 0;
+  const budget = createQueryBudget(sleep);
+  // One details batch at a time, each paced by the last one's cost; a failure stops the rest and surfaces at the end.
+  let detailChain: Promise<void> = Promise.resolve();
+  let detailCost: number | null = null;
+  const loadDetails = async (ids: string[]) => {
+    // Until Shopify reports one, a batch is assumed to cost about 3 points a product.
+    await budget.reserve(detailCost ?? ids.length * DETAIL_POINTS_PER_PRODUCT);
+    const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventoryDetails($ids: [ID!]!) {
+      shop { currencyCode }
+      nodes(ids: $ids) {
+        ... on Product { id featuredMedia { preview { image { url(transform: { maxWidth: ${FRONT_PHOTO_PX}, maxHeight: ${FRONT_PHOTO_PX} }) } } } conditionMetafield: metafield(namespace: "custom", key: "condition") { value } }
+      }
+    }`, { ids });
+    budget.note(cost);
+    if (cost) detailCost = cost.requested;
+    const code = data.shop === null || data.shop === undefined ? null : object(data.shop).currencyCode;
+    if (typeof code === "string" && /^[A-Z]{3}$/.test(code)) currencyCode = code;
+    if (!Array.isArray(data.nodes)) throw new ConvexError("Shopify returned invalid products.");
+    for (const value of data.nodes) {
+      if (value === null) continue;
+      const product = object(value);
+      const id = string(product.id);
+      details.set(id, { imageUrl: featuredImageUrl(product), condition: productCondition({ ...product, tags: tagsById.get(id) ?? [] }) });
+    }
+  };
+  /** Starts a details request for each full batch of new matches (or the rest, at the end). Failures surface when awaited. */
+  const requestDetails = (all: boolean) => {
+    const ids = [...tagsById.keys()];
+    while (ids.length - requestedDetails >= FRONT_DETAIL_BATCH || (all && ids.length > requestedDetails)) {
+      const batch = ids.slice(requestedDetails, requestedDetails + FRONT_DETAIL_BATCH);
+      requestedDetails += batch.length;
+      detailChain = detailChain.then(() => loadDetails(batch));
+      detailChain.catch(() => undefined); // Awaited below; this only keeps an early failure from going unhandled.
+    }
+  };
   do {
     // The first page also reports granted scopes, so detecting write access costs no extra request.
     const firstPage = pages === 0;
@@ -448,6 +512,7 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
         pageInfo { hasNextPage endCursor }
       }
     }`, { cursor });
+    budget.note(cost);
     pages++;
     if (firstPage) {
       const granted = grantedScopes(data.currentAppInstallation);
@@ -491,40 +556,21 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
           url: `${admin}${legacyId}`, price: typeof variant.price === "string" && /^\d+(?:\.\d+)?$/.test(variant.price) ? variant.price : null,
           sku, locationCode: location.code, updatedAt: typeof product.updatedAt === "string" ? product.updatedAt : "", tags,
         });
+        tagsById.set(id, tags);
       }
     }
+    requestDetails(false);
     const info = object(page.pageInfo);
     if (typeof info.hasNextPage !== "boolean") throw new ConvexError("Shopify returned invalid pagination.");
     const next = info.hasNextPage ? string(info.endCursor) : null;
     if (next !== null && next === cursor) throw new ConvexError("Shopify pagination did not advance.");
     cursor = next;
     if (cursor !== null && (pages >= MAX_FRONT_PAGES || truncated)) { truncated = true; break; }
-    if (cursor !== null) await paceAfter(cost, sleep);
+    if (cursor !== null && cost) await budget.reserve(cost.requested);
   } while (cursor !== null);
 
-  // Photos, conditions, and the store currency for the matches only.
-  const tagsById = new Map(candidates.map(item => [item.id, item.tags]));
-  const ids = [...tagsById.keys()];
-  const details = new Map<string, { imageUrl: string | null; condition: string | null }>();
-  let currencyCode: string | null = null;
-  for (let start = 0; start < ids.length; start += FRONT_DETAIL_BATCH) {
-    const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventoryDetails($ids: [ID!]!) {
-      shop { currencyCode }
-      nodes(ids: $ids) {
-        ... on Product { id featuredMedia { preview { image { url } } } conditionMetafield: metafield(namespace: "custom", key: "condition") { value } }
-      }
-    }`, { ids: ids.slice(start, start + FRONT_DETAIL_BATCH) });
-    const code = data.shop === null || data.shop === undefined ? null : object(data.shop).currencyCode;
-    if (typeof code === "string" && /^[A-Z]{3}$/.test(code)) currencyCode = code;
-    if (!Array.isArray(data.nodes)) throw new ConvexError("Shopify returned invalid products.");
-    for (const value of data.nodes) {
-      if (value === null) continue;
-      const product = object(value);
-      const id = string(product.id);
-      details.set(id, { imageUrl: featuredImageUrl(product), condition: productCondition({ ...product, tags: tagsById.get(id) ?? [] }) });
-    }
-    if (start + FRONT_DETAIL_BATCH < ids.length) await paceAfter(cost, sleep);
-  }
+  requestDetails(true);
+  await detailChain;
   const items = candidates.map(({ tags, ...item }): FrontItem => {
     const detail = details.get(item.id);
     return { ...item, imageUrl: detail?.imageUrl ?? null, condition: detail?.condition ?? productCondition({ conditionMetafield: null, tags }), currencyCode: item.price === null ? null : currencyCode };
