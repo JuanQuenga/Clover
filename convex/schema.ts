@@ -214,7 +214,8 @@ export default defineSchema({
     .index("by_workspaceId_and_batchId", ["workspaceId", "batchId"])
     .index("by_workspaceId_and_resultId", ["workspaceId", "resultId"])
     .index("by_retentionCheckAt", ["retentionCheckAt"])
-    .index("by_purgeAfter", ["purgeAfter"]),
+    .index("by_purgeAfter", ["purgeAfter"])
+    .index("by_objectPurgedAt", ["objectPurgedAt"]),
 
   resultDeliveries: defineTable({
     workspaceId: v.id("workspaces"),

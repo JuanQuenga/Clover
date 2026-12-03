@@ -15,6 +15,15 @@ import { presignR2 } from "./cloudWorkspace/photos";
 const DAY = 24 * 60 * 60 * 1000;
 export const WORKSPACE_UNDO_MS = 30 * DAY;
 const PURGE_DELAY_MS = 10 * 60 * 1000;
+/**
+ * How long a capture's tombstone outlives the purge of its content. Signed-in
+ * clients re-read the whole workspace snapshot each time their auth token
+ * refreshes (about once a minute per open client), so tombstones kept forever
+ * made that read grow without bound: one workspace held 127 days of them, 98%
+ * of its rows. A week is long enough for every client to see the deletion.
+ */
+export const TOMBSTONE_GRACE_MS = 7 * DAY;
+const TOMBSTONE_BATCH = 100;
 const PURGE_RETRY_MS = 15 * 60 * 1000;
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 type ReaderCtx = Pick<QueryCtx, "db">;
@@ -422,6 +431,71 @@ export const completePurge = internalMutation({
     return null;
   },
 });
+
+/**
+ * Removes capture tombstones whose content was purged more than
+ * TOMBSTONE_GRACE_MS ago, then any session left without captures. Nothing
+ * recoverable is deleted: completePurge already erased the text and the
+ * stored object, and released the storage counters.
+ */
+export const collectPurgedTombstones = internalMutation({
+  args: {},
+  returns: v.object({ results: v.number(), batches: v.number() }),
+  handler: async (ctx) => {
+    if (!workspaceLifecycleEnabled()) return { results: 0, batches: 0 };
+    const cutoff = Date.now() - TOMBSTONE_GRACE_MS;
+    const tombstones = await ctx.db
+      .query("scanResults")
+      .withIndex("by_objectPurgedAt", (q) =>
+        q.gt("objectPurgedAt", 0).lte("objectPurgedAt", cutoff),
+      )
+      .take(TOMBSTONE_BATCH);
+    const sessions = new Map<string, { workspaceId: Id<"workspaces">; batchId: string }>();
+    for (const tombstone of tombstones) {
+      await ctx.db.delete(tombstone._id);
+      sessions.set(`${tombstone.workspaceId}|${tombstone.batchId}`, {
+        workspaceId: tombstone.workspaceId,
+        batchId: tombstone.batchId,
+      });
+    }
+    let batches = 0;
+    for (const { workspaceId, batchId } of sessions.values()) {
+      const remaining = await ctx.db
+        .query("scanResults")
+        .withIndex("by_workspaceId_and_batchId", (q) =>
+          q.eq("workspaceId", workspaceId).eq("batchId", batchId),
+        )
+        .first();
+      if (remaining) continue;
+      const batch = await ctx.db
+        .query("resultBatches")
+        .withIndex("by_workspaceId_and_batchId", (q) =>
+          q.eq("workspaceId", workspaceId).eq("batchId", batchId),
+        )
+        .unique();
+      // A session touched inside the grace period may still be receiving captures.
+      if (!batch || batch.updatedAt > cutoff) continue;
+      const deliveries = await ctx.db
+        .query("resultDeliveries")
+        .withIndex("by_workspaceId_and_batchId", (q) =>
+          q.eq("workspaceId", workspaceId).eq("batchId", batchId),
+        )
+        .take(100);
+      for (const delivery of deliveries) await ctx.db.delete(delivery._id);
+      await ctx.db.delete(batch._id);
+      batches++;
+    }
+    // Every processed tombstone leaves the range, so a backlog drains and stops.
+    if (tombstones.length === TOMBSTONE_BATCH)
+      await ctx.scheduler.runAfter(0, collectPurgedTombstonesRef, {});
+    return { results: tombstones.length, batches };
+  },
+});
+const collectPurgedTombstonesRef = makeFunctionReference<
+  "mutation",
+  Record<string, never>,
+  { results: number; batches: number }
+>("workspaceStorage:collectPurgedTombstones");
 
 const claimPurgesRef = makeFunctionReference<
   "mutation",

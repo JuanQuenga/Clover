@@ -518,3 +518,63 @@ test("a retention backlog drains in one scheduled chain instead of 100 rows per 
   const page = await signedIn.query(api.cloudWorkspace.workspaceSnapshotPage, { kind: "results", cursor: null });
   expect(page?.kind === "results" && page.items.every((item) => item.deliveryState === "deleted" && !("value" in item))).toBe(true);
 });
+
+const collectTombstones = makeFunctionReference<
+  "mutation",
+  Record<string, never>,
+  { results: number; batches: number }
+>("workspaceStorage:collectPurgedTombstones");
+
+test("purged tombstones leave the snapshot a week after their content is erased", async () => {
+  const t = convexTest(schema, modules);
+  const { signedIn, credential } = await owner(t);
+  await capture(t, credential, "old-session");
+  await t.mutation(api.cloudWorkspace.putBatch, {
+    ...credential,
+    batchId: "mixed-session",
+    clientCreatedAt: 1,
+    results: [result("mixed-old")],
+  });
+
+  // Both captures pass the 3-day window, are tombstoned, and have their content erased.
+  vi.setSystemTime(Date.now() + 4 * DAY);
+  expect(await t.mutation(sweep, {})).toBe(2);
+  await t.mutation(api.cloudWorkspace.putBatch, {
+    ...credential,
+    batchId: "mixed-session",
+    clientCreatedAt: 1,
+    results: [result("mixed-old"), result("mixed-new")],
+  });
+  vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+  expect(await t.action(purge, {})).toEqual({ purged: 2, failed: 0 });
+
+  const snapshotIds = async () => {
+    const [batches, results] = await Promise.all([
+      signedIn.query(api.cloudWorkspace.workspaceSnapshotPage, { kind: "batches", cursor: null }),
+      signedIn.query(api.cloudWorkspace.workspaceSnapshotPage, { kind: "results", cursor: null }),
+    ]);
+    return {
+      batches: batches?.items.map((item) => item.id).sort(),
+      results: results?.kind === "results"
+        ? results.items.map((item) => `${item.id}:${item.deliveryState}`).sort()
+        : undefined,
+    };
+  };
+
+  // Inside the grace period the tombstones are still served, so every client sees the deletion.
+  vi.setSystemTime(Date.now() + 6 * DAY);
+  expect(await t.mutation(collectTombstones, {})).toEqual({ results: 0, batches: 0 });
+  expect(await snapshotIds()).toEqual({
+    batches: ["mixed-session", "old-session"],
+    results: ["mixed-new:available", "mixed-old:deleted", "old-session:deleted"],
+  });
+
+  // After it, the tombstones go, and so does the session that has nothing left.
+  vi.setSystemTime(Date.now() + 2 * DAY);
+  expect(await t.mutation(collectTombstones, {})).toEqual({ results: 2, batches: 1 });
+  expect(await snapshotIds()).toEqual({
+    batches: ["mixed-session"],
+    results: ["mixed-new:available"],
+  });
+  expect(await t.mutation(collectTombstones, {})).toEqual({ results: 0, batches: 0 });
+});
