@@ -45,4 +45,5 @@ crons.interval(
 crons.interval("expire managed workspace history", { minutes: 5 }, makeFunctionReference<"mutation">("workspaceStorage:sweepRetention"), {});
 crons.interval("purge expired workspace objects", { minutes: 5 }, makeFunctionReference<"action">("workspaceStorage:purgeExpiredObjects"), {});
 
+crons.interval("collect purged workspace tombstones", { hours: 1 }, makeFunctionReference<"mutation">("workspaceStorage:collectPurgedTombstones"), {});
 export default crons;
