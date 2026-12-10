@@ -39,6 +39,8 @@ export type WorkspaceResultPage = {
   workspaceId: WorkspaceId;
   batches: CloudScannerBatch[];
   cursor?: string;
+  /** True when `batches` represents the server's complete current workspace set. */
+  authoritative?: boolean;
 };
 
 /**
@@ -54,6 +56,7 @@ export type WorkspaceReplica = {
   workspaceId: WorkspaceId;
   batches: CloudScannerBatch[];
   cursor?: string;
+  authoritative?: boolean;
   tombstones: {
     batches: Record<ScannerBatchId, number>;
     results: Record<ScannerResultId, number>;

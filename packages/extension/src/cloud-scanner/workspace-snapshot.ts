@@ -97,5 +97,6 @@ export function normalizeWorkspaceSnapshot(value: unknown): WorkspaceResultPage 
       (typeof revision === "number" && Number.isFinite(revision)) || typeof revision === "string"
         ? String(revision)
         : undefined,
+    authoritative: record.authoritative !== false,
   };
 }

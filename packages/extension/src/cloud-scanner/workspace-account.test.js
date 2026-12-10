@@ -72,3 +72,30 @@ test("a stale writer in another context cannot reactivate the previous account",
   expect(await panel.applySnapshot({ workspaceId: "bob-workspace", revision: 1, batches: [] }, { subject: "bob" })).not.toBeNull();
   expect(storage["volt.cloudScanner.activeWorkspace.v1"]).toBe("bob-workspace");
 });
+
+test("authoritative snapshot removes locally cached cloud results whose tombstones were already garbage-collected", async () => {
+  const { deleteMobileScannerResults } = await import("../domain/mobile-scanner-results.ts");
+  const { storage, sync } = setup("alice");
+  await sync.bindAccount("alice");
+  await sync.applySnapshot({
+    workspaceId: "alice-workspace",
+    revision: 1,
+    batches: [{
+      id: "batch-old",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      deliveryState: "available",
+      results: [{ id: "res-old", type: "barcode", value: "12345", deliveryState: "available", createdAt: "2026-01-01T00:00:00.000Z" }],
+    }],
+  }, { subject: "alice" });
+
+  // Client comes back online >7 days later; server GC deleted both the tombstone and batch.
+  const replica = await sync.applySnapshot({
+    workspaceId: "alice-workspace",
+    revision: 2,
+    batches: [],
+  }, { subject: "alice" });
+  expect(replica?.batches).toEqual([]);
+  expect(deleteMobileScannerResults).toHaveBeenCalledWith(["res-old"]);
+  expect(storage["volt.cloudScanner.resultOrigins.v1"]).toEqual({});
+});

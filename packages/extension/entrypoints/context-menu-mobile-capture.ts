@@ -178,9 +178,8 @@ export function createMobileCaptureController({
     try {
       chrome.runtime.sendMessage(
         {
-          action: "openMobileCapture",
+          action: "openMobileCapturePopup",
           mode,
-          surface: "popup",
           target,
         },
         (response) => {

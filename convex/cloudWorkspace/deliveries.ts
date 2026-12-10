@@ -7,10 +7,17 @@ import {
   requireGuestPrincipal,
   requireAuthenticatedWorkspace,
 } from "./identity";
+import { makeFunctionReference } from "convex/server";
 import { v, ConvexError, type ObjectType } from "convex/values";
 import { type MutationCtx, type QueryCtx } from "../_generated/server";
 
 export const CURSOR_DELIVERY_TTL_MS = 120 * 1000;
+const CURSOR_DELIVERY_RETENTION_MS = 24 * 60 * 60 * 1000;
+const CURSOR_SWEEP_BATCH = 200;
+
+const sweepExpiredCursorDeliveriesRef = makeFunctionReference<"mutation", Record<string, never>, unknown>(
+  "cloudWorkspace:sweepExpiredCursorDeliveries",
+);
 
 type CursorDeliveryInput = {
   deliveryId: string;
@@ -22,27 +29,38 @@ type CursorDeliveryInput = {
   clientCreatedAt: number;
 };
 
-// cursorDeliveryStatus synthesizes a pending-and-past-expiresAt delivery as
-// failed/expired without writing anything, so (like presence) a Convex
-// subscriber never observes the flip until some other write touches the row.
-// This sweep performs that write explicitly, using the state index so cost
-// stays bounded by the pending set rather than the full (unbounded, never
-// pruned) cursorDeliveries table.
+// Bounded sweep: expires overdue pending cursor deliveries via
+// `by_state_and_expiresAt` and prunes terminal rows older than 24 hours so
+// `cursorDeliveries` never grows without bound.
 export const sweepExpiredCursorDeliveriesArgs = {};
 export const sweepExpiredCursorDeliveriesHandler = async (ctx: MutationCtx) => {
     const now = Date.now();
-    const pending = await ctx.db
+    const expired = await ctx.db
       .query("cursorDeliveries")
-      .withIndex("by_state", (q) => q.eq("state", "pending"))
-      .collect();
-    for (const delivery of pending) {
-      if (delivery.expiresAt <= now) {
-        await ctx.db.patch(delivery._id, {
-          state: "failed",
-          errorCode: "expired",
-          updatedAt: now,
-        });
-      }
+      .withIndex("by_state_and_expiresAt", (q) =>
+        q.eq("state", "pending").lte("expiresAt", now),
+      )
+      .take(CURSOR_SWEEP_BATCH);
+    for (const delivery of expired) {
+      await ctx.db.patch(delivery._id, {
+        state: "failed",
+        errorCode: "expired",
+        updatedAt: now,
+      });
+    }
+    const pruneCutoff = now - CURSOR_DELIVERY_RETENTION_MS;
+    const stale = await ctx.db
+      .query("cursorDeliveries")
+      .withIndex("by_updatedAt", (q) => q.lte("updatedAt", pruneCutoff))
+      .take(CURSOR_SWEEP_BATCH);
+    let pruned = 0;
+    for (const row of stale) {
+      if (row.state === "pending") continue;
+      await ctx.db.delete(row._id);
+      pruned += 1;
+    }
+    if (expired.length === CURSOR_SWEEP_BATCH || pruned === CURSOR_SWEEP_BATCH) {
+      await ctx.scheduler.runAfter(0, sweepExpiredCursorDeliveriesRef, {});
     }
   };
 

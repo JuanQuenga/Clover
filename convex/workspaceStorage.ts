@@ -459,6 +459,7 @@ export const collectPurgedTombstones = internalMutation({
       });
     }
     let batches = 0;
+    let hasMoreWork = tombstones.length === TOMBSTONE_BATCH;
     for (const { workspaceId, batchId } of sessions.values()) {
       const remaining = await ctx.db
         .query("scanResults")
@@ -475,18 +476,37 @@ export const collectPurgedTombstones = internalMutation({
         .unique();
       // A session touched inside the grace period may still be receiving captures.
       if (!batch || batch.updatedAt > cutoff) continue;
-      const deliveries = await ctx.db
+      let deletedDeliveries = 0;
+      while (true) {
+        const deliveries = await ctx.db
+          .query("resultDeliveries")
+          .withIndex("by_workspaceId_and_batchId", (q) =>
+            q.eq("workspaceId", workspaceId).eq("batchId", batchId),
+          )
+          .take(100);
+        for (const delivery of deliveries) await ctx.db.delete(delivery._id);
+        deletedDeliveries += deliveries.length;
+        if (deliveries.length < 100) break;
+        if (deletedDeliveries >= 500) {
+          hasMoreWork = true;
+          break;
+        }
+      }
+      const leftoverDelivery = await ctx.db
         .query("resultDeliveries")
         .withIndex("by_workspaceId_and_batchId", (q) =>
           q.eq("workspaceId", workspaceId).eq("batchId", batchId),
         )
-        .take(100);
-      for (const delivery of deliveries) await ctx.db.delete(delivery._id);
+        .first();
+      if (leftoverDelivery) {
+        hasMoreWork = true;
+        continue;
+      }
       await ctx.db.delete(batch._id);
       batches++;
     }
     // Every processed tombstone leaves the range, so a backlog drains and stops.
-    if (tombstones.length === TOMBSTONE_BATCH)
+    if (hasMoreWork)
       await ctx.scheduler.runAfter(0, collectPurgedTombstonesRef, {});
     return { results: tombstones.length, batches };
   },

@@ -73,9 +73,9 @@ function runtimeUrl(path: RuntimePath): string {
 
 export default defineBackground({
   main() {
-    let DEBUG = true;
+    let DEBUG = false;
     const log: LogFn = (...args) => {
-      if (DEBUG) console.log("[Volt Service Wroker]", ...args);
+      if (DEBUG) console.log("[Volt Service Worker]", ...args);
     };
 
     log("Service worker booted", { time: new Date().toISOString() });
@@ -403,7 +403,7 @@ export default defineBackground({
           isEnabled: true,
           autoShowModal: true,
           vibrationEnabled: true,
-          debugLogs: true,
+          debugLogs: false,
         });
 
         disableActionClickSidepanel();

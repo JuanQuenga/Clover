@@ -452,20 +452,24 @@ export default defineContentScript({
         icon: Download,
         requiresUrl: true,
         onInvoke: () => {
-          if (clickedUrl) {
-            try {
-              // Try using downloads API
-              chrome.runtime.sendMessage({
-                action: "downloadUrl",
-                url: clickedUrl,
-              });
-            } catch (e) {
-              // Fallback to anchor click
-              const a = document.createElement("a");
-              a.href = clickedUrl;
-              a.download = "";
-              a.click();
-            }
+          if (!clickedUrl) return;
+          const fallbackDownload = () => {
+            const a = document.createElement("a");
+            a.href = clickedUrl;
+            a.download = "";
+            a.click();
+          };
+          try {
+            chrome.runtime.sendMessage(
+              { action: "downloadFile", url: clickedUrl },
+              (response) => {
+                if (chrome.runtime.lastError || response?.ok === false || response?.success === false) {
+                  fallbackDownload();
+                }
+              },
+            );
+          } catch (_) {
+            fallbackDownload();
           }
         },
       },

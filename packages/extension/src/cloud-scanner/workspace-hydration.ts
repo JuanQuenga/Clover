@@ -44,10 +44,14 @@ export function planWorkspaceHydration(
   cloudOriginIds: Set<string>,
 ) {
   const available: CloudScannerResult[] = [];
-  const deletedIds = Object.keys(replica.tombstones.results)
-    .filter((id) => cloudOriginIds.has(id));
+  const liveIds = new Set<string>();
+  const deletedSet = new Set<string>();
+  for (const id of Object.keys(replica.tombstones.results)) {
+    if (cloudOriginIds.has(id)) deletedSet.add(id);
+  }
   for (const batch of replica.batches) {
     for (const result of batch.results) {
+      if (result.deliveryState !== "deleted") liveIds.add(result.id);
       if (existingIds.has(result.id) || result.deliveryState !== "available") continue;
       // A result row is available the moment the phone records it, but a photo's
       // bytes only exist once the batch is verified ready. Downloading before
@@ -57,7 +61,12 @@ export function planWorkspaceHydration(
       available.push(result);
     }
   }
-  return { available, deletedIds };
+  if (replica.authoritative) {
+    for (const id of cloudOriginIds) {
+      if (!liveIds.has(id)) deletedSet.add(id);
+    }
+  }
+  return { available, deletedIds: [...deletedSet] };
 }
 
 type PhotoDownload = {

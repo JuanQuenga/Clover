@@ -216,4 +216,17 @@ describe("pref sync", () => {
     await a.settle();
     expect(a.data[EXTENSION_BRAND_STORAGE_KEY]).toMatchObject({ name: "Alice Tools" });
   });
+
+  test("recreates remote retail prefs when the server row was deleted", async () => {
+    const server = fakeServer();
+    const a = computer(server, { [SHOPIFY_FLOOR_LOCATIONS_KEY]: { [shop]: locations } });
+    await a.controller.pull({ shop });
+    expect(server.retail.has(`${shop}:locations`)).toBe(true);
+
+    // Server row is deleted (e.g., Shopify shop redaction + reconnect).
+    server.retail.delete(`${shop}:locations`);
+    await a.controller.pull({ shop });
+    await a.settle();
+    expect(JSON.parse(server.retail.get(`${shop}:locations`)!.value)).toEqual(locations);
+  });
 });

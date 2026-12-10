@@ -171,11 +171,43 @@ export function mergeWorkspaceReplica(
       });
     }
   }
+  if (page.authoritative) {
+    // Reconcile items that disappeared from the server completely (e.g., after
+    // collectPurgedTombstones deletes tombstones older than the 7-day grace window
+    // while this browser was offline).
+    const incomingBatchIds = new Set(page.batches.map((batch) => batch.id));
+    const incomingLiveResultIds = new Set<string>();
+    for (const batch of page.batches) {
+      if (batch.deliveryState === "deleted") continue;
+      for (const result of batch.results) {
+        if (result.deliveryState !== "deleted") incomingLiveResultIds.add(result.id);
+      }
+    }
+    for (const [batchId, existingBatch] of byId.entries()) {
+      if (!incomingBatchIds.has(batchId)) {
+        for (const result of existingBatch.results) {
+          tombstones.results[result.id] = Math.max(tombstones.results[result.id] ?? 0, result.revision);
+        }
+        tombstones.batches[batchId] = Math.max(tombstones.batches[batchId] ?? 0, existingBatch.revision);
+        byId.delete(batchId);
+        continue;
+      }
+      const remaining = existingBatch.results.filter((result) => {
+        if (incomingLiveResultIds.has(result.id)) return true;
+        tombstones.results[result.id] = Math.max(tombstones.results[result.id] ?? 0, result.revision);
+        return false;
+      });
+      if (remaining.length !== existingBatch.results.length) {
+        byId.set(batchId, { ...existingBatch, results: remaining });
+      }
+    }
+  }
   return {
     workspaceId: page.workspaceId,
     batches: [...byId.values()]
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt)),
     cursor: page.cursor ?? current?.cursor,
+    authoritative: page.authoritative ?? current?.authoritative,
     tombstones,
   };
 }

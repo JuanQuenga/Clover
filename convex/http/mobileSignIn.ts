@@ -29,7 +29,7 @@ const consume = makeFunctionReference<
 >("mobileSignIn:consume");
 
 async function jsonBody(request: Request): Promise<Record<string, unknown> | null> {
-  if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") return null;
+  if (request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") return null;
   try {
     const body = await readBoundedJson(request.body, 2048);
     return body !== null && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;

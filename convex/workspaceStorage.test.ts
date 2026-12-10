@@ -578,3 +578,31 @@ test("purged tombstones leave the snapshot a week after their content is erased"
   });
   expect(await t.mutation(collectTombstones, {})).toEqual({ results: 0, batches: 0 });
 });
+
+test("collectPurgedTombstones drains more than 100 resultDeliveries before deleting an empty batch", async () => {
+  const t = convexTest(schema, modules);
+  const { credential, workspaceId } = await owner(t);
+  await capture(t, credential, "busy-session");
+  await t.run(async (ctx) => {
+    for (let i = 0; i < 125; i++) {
+      await ctx.db.insert("resultDeliveries", {
+        workspaceId,
+        batchId: "busy-session",
+        targetDeviceId: `chrome-${i}`,
+        state: "delivered",
+        attempts: 1,
+        updatedAt: Date.now(),
+      });
+    }
+  });
+  vi.setSystemTime(Date.now() + 4 * DAY);
+  await t.mutation(sweep, {});
+  vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+  await t.action(purge, {});
+  vi.setSystemTime(Date.now() + 8 * DAY);
+  expect(await t.mutation(collectTombstones, {})).toEqual({ results: 1, batches: 1 });
+  const leftoverDeliveries = await t.run((ctx) => ctx.db.query("resultDeliveries").collect());
+  const leftoverBatches = await t.run((ctx) => ctx.db.query("resultBatches").collect());
+  expect(leftoverDeliveries).toHaveLength(0);
+  expect(leftoverBatches).toHaveLength(0);
+});

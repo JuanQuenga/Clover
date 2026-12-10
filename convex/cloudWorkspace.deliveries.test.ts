@@ -613,5 +613,11 @@ describe("cloud scanner workspace deliveries", () => {
       state: "delivered",
     });
     expect(ack).toMatchObject({ state: "failed", idempotent: true });
+
+    // Terminal deliveries older than 24h are pruned so cursorDeliveries stays bounded.
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
+    await t.mutation(sweepExpiredCursorDeliveries, {});
+    const remaining = await t.run((ctx) => ctx.db.query("cursorDeliveries").collect());
+    expect(remaining).toHaveLength(0);
   });
 });

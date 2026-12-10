@@ -195,10 +195,10 @@ export const listOcrFlags = internalQuery({
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 50), 1), 200);
     const flags = await ctx.db
       .query("ocrFlags")
-      .withIndex("by_createdAt", (q) => q.gt("createdAt", args.since ?? 0))
+      .withIndex("by_status_and_createdAt", (q) =>
+        q.eq("status", "ready").gt("createdAt", args.since ?? 0),
+      )
       .order("desc")
-      // Filter before take() so newer unfinished uploads don't crowd out ready flags.
-      .filter((q) => q.eq(q.field("status"), "ready"))
       .take(limit);
     return flags.map(({ _id: _ignoredId, _creationTime: _ignoredCreation, workspaceId: _ignoredWorkspace, ...flag }) => flag);
   },
