@@ -65,6 +65,20 @@ export default defineSchema({
     editedAt: v.number(),
     updatedBy: v.string(),
   }).index("by_shop_and_field", ["shop", "field"]),
+  /**
+   * Store-scoped cache of front-of-house Retail items (pre-user-hidden filtering)
+   * so opening Retail on any computer uses a fast incremental `updated_at` delta
+   * instead of re-scanning up to 5,000 products on every open.
+   */
+  shopifyFrontInventoryCache: defineTable({
+    shop: v.string(),
+    itemsJson: v.string(),
+    scannedProducts: v.number(),
+    truncated: v.boolean(),
+    canWrite: v.boolean(),
+    syncedAt: v.number(),
+    fullSyncedAt: v.number(),
+  }).index("by_shop", ["shop"]),
   /** The toolbar name and icon an account picked, as JSON, applied on every computer it signs in to. */
   extensionBrandPrefs: defineTable({
     ownerTokenIdentifier: v.string(),

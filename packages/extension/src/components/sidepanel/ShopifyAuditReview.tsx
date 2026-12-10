@@ -166,13 +166,14 @@ export default function ShopifyAuditReview({ onClose }: { onClose?: () => void }
     setError(null);
     setNeedsConnection(false);
     try {
-      const connection = await getShopifyAuditConnection();
-      if (!connection) {
-        setNeedsConnection(true);
-        throw new Error("Connect your Shopify store in Clover settings first.");
-      }
       const range = daysRef.current;
-      const result = await listShopifyAuditYesterday(range, connection.shop).catch((cause: unknown) => {
+      // Call listShopifyAuditYesterday directly instead of serially checking
+      // getShopifyAuditConnection first; the backend resolves the active shop.
+      const result = await listShopifyAuditYesterday(range).catch((cause: unknown) => {
+        if (cause instanceof Error && /connect your shopify store/i.test(cause.message)) {
+          setNeedsConnection(true);
+          throw new Error("Connect your Shopify store in Clover settings first.");
+        }
         // Production must be updated before it accepts more than one day.
         if (range > 1 && cause instanceof Error && /date range/i.test(cause.message)) {
           throw new Error("Clover's server doesn't support multiple days yet. Use Yesterday for now.");
@@ -189,6 +190,7 @@ export default function ShopifyAuditReview({ onClose }: { onClose?: () => void }
       // Keep marks made while this load waited on the tab lookup.
       const latest = reviewRef.current;
       await save(latest?.shop === next.shop ? { ...next, marks: { ...next.marks, ...latest.marks } } : next);
+      if (!stale()) setBusy(false);
       // Show the selected product whenever the selection moved (a new day, or
       // a first load), so the highlighted product is the one on screen.
       const moved = previous?.date !== next.date || previous?.currentId !== next.currentId;

@@ -130,12 +130,6 @@ export default function NewTab() {
     setAuditBusy(true);
     setAuditNotice(null);
     try {
-      const connection = await getShopifyAuditConnection();
-      if (!connection) {
-        setAuditNotice("Connect your Shopify store in Clover settings first.");
-        await chrome.tabs.create({ url: chrome.runtime.getURL("/options.html#shopify-audit"), active: true });
-        return;
-      }
       const result = await openShopifyAudit();
       const waiting = result.count - result.opened;
       setAuditNotice(result.count === 0
@@ -146,6 +140,11 @@ export default function NewTab() {
             ? `Opened ${result.opened} of ${result.count} products from ${result.date}. Close a reviewed tab to open the next one.`
             : `Opened ${result.count} products from ${result.date} in a tab group.`);
     } catch (cause) {
+      if (cause instanceof Error && /connect your shopify store/i.test(cause.message)) {
+        setAuditNotice("Connect your Shopify store in Clover settings first.");
+        await chrome.tabs.create({ url: chrome.runtime.getURL("/options.html#shopify-audit"), active: true });
+        return;
+      }
       setAuditNotice(cause instanceof Error ? cause.message : "Could not open the Shopify audit.");
     } finally {
       setAuditBusy(false);

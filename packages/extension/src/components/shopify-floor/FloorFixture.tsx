@@ -1,3 +1,4 @@
+import React from "react";
 import { ArrowUpRight, ImageOff, Loader2, Lock, Plus } from "lucide-react";
 import {
   FIXTURES,
@@ -51,14 +52,21 @@ export function FloorSku({ sku }: { sku: string }) {
  * edge to edge: no bars, nothing cropped. Samples are cached per image URL.
  */
 const backdrops = new Map<string, { left: string; right: string }>();
+const BACKDROP_SIZE = 32;
+let sharedBackdropContext: CanvasRenderingContext2D | null | undefined;
+
+function getBackdropContext(): CanvasRenderingContext2D | null {
+  if (sharedBackdropContext !== undefined) return sharedBackdropContext;
+  const canvas = document.createElement("canvas");
+  canvas.width = BACKDROP_SIZE;
+  canvas.height = BACKDROP_SIZE;
+  sharedBackdropContext = canvas.getContext("2d", { willReadFrequently: true });
+  return sharedBackdropContext;
+}
 
 /** Shopify's CDN allows cross-origin reads, so its pixels can be sampled; other hosts keep the neutral fill. */
 function readableImage(url: string): boolean {
-  try {
-    return new URL(url).hostname === "cdn.shopify.com";
-  } catch {
-    return false;
-  }
+  return url.startsWith("https://cdn.shopify.com/");
 }
 
 function backdropStyle(url: string | null): React.CSSProperties | undefined {
@@ -79,22 +87,20 @@ function averageColor(data: Uint8ClampedArray): string {
   return `rgb(${Math.round(red / pixels)} ${Math.round(green / pixels)} ${Math.round(blue / pixels)})`;
 }
 
-function applyBackdrop(img: HTMLImageElement) {
+function applyBackdropNow(img: HTMLImageElement) {
+  if (!img.isConnected) return;
   const url = img.currentSrc || img.src;
   let sample = backdrops.get(url);
   if (!sample) {
     if (!readableImage(url)) return;
     try {
-      const size = 32;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const context = canvas.getContext("2d", { willReadFrequently: true });
+      const context = getBackdropContext();
       if (!context) return;
-      context.drawImage(img, 0, 0, size, size);
+      context.clearRect(0, 0, BACKDROP_SIZE, BACKDROP_SIZE);
+      context.drawImage(img, 0, 0, BACKDROP_SIZE, BACKDROP_SIZE);
       sample = {
-        left: averageColor(context.getImageData(0, 0, 2, size).data),
-        right: averageColor(context.getImageData(size - 2, 0, 2, size).data),
+        left: averageColor(context.getImageData(0, 0, 2, BACKDROP_SIZE).data),
+        right: averageColor(context.getImageData(BACKDROP_SIZE - 2, 0, 2, BACKDROP_SIZE).data),
       };
       backdrops.set(url, sample);
     } catch {
@@ -106,11 +112,24 @@ function applyBackdrop(img: HTMLImageElement) {
   frame?.style.setProperty("--edge-right", sample.right);
 }
 
+function applyBackdrop(img: HTMLImageElement) {
+  const url = img.currentSrc || img.src;
+  if (backdrops.has(url)) {
+    applyBackdropNow(img);
+    return;
+  }
+  if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(() => applyBackdropNow(img), { timeout: 250 });
+  } else {
+    setTimeout(() => applyBackdropNow(img), 0);
+  }
+}
+
 /**
  * Shelf item card (the whole card drags: press and move): an unobstructed product photo, then
  * the title, a price line (price, quantity, condition), and the SKU.
  */
-export function FloorItemCard({
+export const FloorItemCard = React.memo(function FloorItemCard({
   item,
   dragging,
   saving,
@@ -141,6 +160,7 @@ export function FloorItemCard({
             <img
               alt=""
               crossOrigin={readableImage(item.imageUrl) ? "anonymous" : undefined}
+              decoding="async"
               draggable={false}
               loading="lazy"
               onLoad={(event) => applyBackdrop(event.currentTarget)}
@@ -186,7 +206,7 @@ export function FloorItemCard({
       </div>
     </article>
   );
-}
+});
 
 /** Placeholder cards a shelf shows while Retail loads: the same size as real ones, so nothing jumps when they arrive. */
 const SKELETON_CARDS = 2;
@@ -218,7 +238,7 @@ function shelfHint(row: FloorRow, shelfCount: number): string {
  * for reordering lanes) and its shelves, top to bottom, each one unwrapped row
  * of cards.
  */
-export function FloorFixture({
+export const FloorFixture = React.memo(function FloorFixture({
   unit,
   complete,
   loading = false,
@@ -373,4 +393,4 @@ export function FloorFixture({
       </div>
     </section>
   );
-}
+});

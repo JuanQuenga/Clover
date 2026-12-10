@@ -154,7 +154,9 @@ export function buildFloor(
     const location = parseFrontLocation(item.locationCode);
     return location ? [{ item, location }] : [];
   });
-  for (const { location } of located([...layoutItems, ...items])) {
+  const locatedItems = located(items);
+  const locatedLayout = layoutItems === items ? locatedItems : [...located(layoutItems), ...locatedItems];
+  for (const { location } of locatedLayout) {
     const current = rowsByUnit.get(location.unitId);
     const rows = Math.max(current?.rows ?? FIXTURES[location.type].rows, location.row);
     rowsByUnit.set(location.unitId, { type: location.type, unit: location.unit, rows });
@@ -168,7 +170,7 @@ export function buildFloor(
       rows: Array.from({ length: rows }, (_, index) => ({ code: `${id}R${index + 1}`, row: index + 1, items: [] })),
     });
   }
-  for (const { item, location } of located(items)) {
+  for (const { item, location } of locatedItems) {
     const unit = units.get(location.unitId);
     unit?.rows[location.row - 1]?.items.push(item);
     if (unit) unit.itemCount++;

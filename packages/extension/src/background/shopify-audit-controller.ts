@@ -170,7 +170,10 @@ export function createShopifyAuditController({
       const first = result.products.slice(0, AUDIT_TAB_LIMIT);
       const tabIds: number[] = [];
       try {
-        for (const [index, product] of first.entries()) tabIds.push(await openTab(product, targetWindow, index === 0));
+        const created = await Promise.all(
+          first.map((product, index) => openTab(product, targetWindow, index === 0)),
+        );
+        tabIds.push(...created);
         if (tabIds.length === 0) return { shop: result.shop, date: result.date, count: 0, opened: 0, resumed: false };
         const groupId = await chromeApi.tabs.group({ tabIds: tabIds as [number, ...number[]] });
         await chromeApi.tabGroups.update(groupId, { title: `Shopify audit · ${result.date}`, color: "blue", collapsed: false });
