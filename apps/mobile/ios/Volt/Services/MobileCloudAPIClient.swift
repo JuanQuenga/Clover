@@ -12,6 +12,11 @@ protocol MobileCloudAPI: Sendable {
     func cursorDeliveryStatus(_ request: CursorDeliveryStatusRequest) async throws -> CursorDeliveryStatusResponse
     func createOcrFlag(_ request: CreateOcrFlagRequest) async throws -> CreateOcrFlagResponse
     func finalizeOcrFlag(_ request: FinalizeOcrFlagRequest) async throws
+    func syncWorkspace(_ request: MobileWorkspaceSyncRequest) async throws -> MobileWorkspaceSyncResponse
+    func deleteWorkspaceResults(_ request: MobileResultMutationRequest) async throws -> MobileResultMutationResponse
+    func restoreWorkspaceResults(_ request: MobileResultMutationRequest) async throws -> MobileResultMutationResponse
+    func createPhotoDownloadURLs(_ request: BatchPhotoDownloadURLsRequest) async throws -> BatchPhotoDownloadURLsResponse
+    func downloadPhoto(from url: URL, headers: [String: String]) async throws -> Data
 }
 
 struct MobileCloudAPIClient: MobileCloudAPI {
@@ -26,6 +31,10 @@ struct MobileCloudAPIClient: MobileCloudAPI {
         case cursorDeliveryStatus
         case createOcrFlag
         case finalizeOcrFlag
+        case workspaceSync
+        case deleteResults
+        case restoreResults
+        case photoDownloadURLs
 
         var path: String {
             switch self {
@@ -39,6 +48,10 @@ struct MobileCloudAPIClient: MobileCloudAPI {
             case .cursorDeliveryStatus: "api/mobile/deliveries/status"
             case .createOcrFlag: "api/mobile/ocr-flags"
             case .finalizeOcrFlag: "api/mobile/ocr-flags/finalize"
+            case .workspaceSync: "api/mobile/workspace/sync"
+            case .deleteResults: "api/mobile/results/delete"
+            case .restoreResults: "api/mobile/results/restore"
+            case .photoDownloadURLs: "api/mobile/photos/download-urls"
             }
         }
     }
@@ -103,6 +116,31 @@ struct MobileCloudAPIClient: MobileCloudAPI {
 
     func finalizeOcrFlag(_ request: FinalizeOcrFlagRequest) async throws {
         let _: FinalizeOcrFlagResponse = try await post(request, to: .finalizeOcrFlag)
+    }
+
+    func syncWorkspace(_ request: MobileWorkspaceSyncRequest) async throws -> MobileWorkspaceSyncResponse {
+        try await post(request, to: .workspaceSync)
+    }
+
+    func deleteWorkspaceResults(_ request: MobileResultMutationRequest) async throws -> MobileResultMutationResponse {
+        try await post(request, to: .deleteResults)
+    }
+
+    func restoreWorkspaceResults(_ request: MobileResultMutationRequest) async throws -> MobileResultMutationResponse {
+        try await post(request, to: .restoreResults)
+    }
+
+    func createPhotoDownloadURLs(_ request: BatchPhotoDownloadURLsRequest) async throws -> BatchPhotoDownloadURLsResponse {
+        try await post(request, to: .photoDownloadURLs)
+    }
+
+    func downloadPhoto(from url: URL, headers: [String: String]) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+        let (data, response) = try await session.data(for: request)
+        try validate(response)
+        return data
     }
 
     private func post<Request: Encodable & Sendable, Response: Decodable & Sendable>(

@@ -13,12 +13,42 @@ struct BootstrapMobileDeviceResponse: Codable, Sendable {
     let clerkUserId: String
 }
 
+struct AtomicCursorDeliveryInput: Codable, Sendable {
+    let deliveryId: String
+    let resultId: String
+    let targetDeviceId: String
+    let kind: String
+    let text: String
+    let format: String?
+    let clientCreatedAt: Double
+}
+
 struct PutCloudBatchRequest: Codable, Sendable {
     let deviceId: String
     let deviceSecret: String
     let batchId: String
     let clientCreatedAt: Double
     let results: [CloudResultInput]
+    let autoReady: Bool?
+    let cursorDelivery: AtomicCursorDeliveryInput?
+
+    init(
+        deviceId: String,
+        deviceSecret: String,
+        batchId: String,
+        clientCreatedAt: Double,
+        results: [CloudResultInput],
+        autoReady: Bool? = nil,
+        cursorDelivery: AtomicCursorDeliveryInput? = nil
+    ) {
+        self.deviceId = deviceId
+        self.deviceSecret = deviceSecret
+        self.batchId = batchId
+        self.clientCreatedAt = clientCreatedAt
+        self.results = results
+        self.autoReady = autoReady
+        self.cursorDelivery = cursorDelivery
+    }
 }
 
 struct CloudResultInput: Codable, Sendable {
@@ -36,6 +66,8 @@ struct PutCloudBatchResponse: Codable, Sendable {
     let batchId: String
     let idempotent: Bool
     let status: String
+    let syncSeq: Int?
+    let cursorDeliveryId: String?
 }
 
 struct CreatePhotoUploadURLRequest: Codable, Sendable {
@@ -173,4 +205,106 @@ struct CursorDeliveryStatus: Codable, Sendable {
 
 struct CursorDeliveryStatusResponse: Codable, Sendable {
     let statuses: [CursorDeliveryStatus]
+}
+
+struct WorkspaceSyncHeadResponse: Decodable, Equatable, Sendable {
+    let workspaceId: String
+    let seq: Int
+    let minAvailableSeq: Int
+}
+
+struct MobileWorkspaceSyncRequest: Encodable, Sendable {
+    let deviceId: String
+    let deviceSecret: String
+    let sinceSeq: Int?
+    let cursor: String?
+    let limit: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case deviceId
+        case deviceSecret
+        case sinceSeq
+        case cursor
+        case limit
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(deviceId, forKey: .deviceId)
+        try container.encode(deviceSecret, forKey: .deviceSecret)
+        if let sinceSeq {
+            try container.encode(sinceSeq, forKey: .sinceSeq)
+        } else {
+            try container.encodeNil(forKey: .sinceSeq)
+        }
+        if let cursor {
+            try container.encode(cursor, forKey: .cursor)
+        }
+        if let limit {
+            try container.encode(limit, forKey: .limit)
+        }
+    }
+}
+
+struct SyncedWorkspaceResult: Codable, Equatable, Sendable {
+    let id: String
+    let batchId: String
+    let sourceDeviceId: String
+    let type: String
+    let deliveryState: String
+    let value: String?
+    let format: String?
+    let photoObjectKey: String?
+    let photoReady: Bool?
+    let contentType: String?
+    let byteCount: Int
+    let createdAt: String
+    let syncSeq: Int
+}
+
+struct MobileWorkspaceSyncResponse: Decodable, Sendable {
+    let workspaceId: String
+    let seq: Int
+    let minAvailableSeq: Int
+    let revision: Double
+    let unchanged: Bool
+    let resetRequired: Bool
+    let results: [SyncedWorkspaceResult]
+    let resultsCursor: String?
+    let isDone: Bool
+}
+
+struct MobileResultMutationRequest: Encodable, Sendable {
+    let deviceId: String
+    let deviceSecret: String
+    let resultIds: [String]
+}
+
+struct MobileResultMutationResponse: Decodable, Sendable {
+    let deletedCount: Int?
+    let restoredCount: Int?
+    let syncSeq: Int?
+}
+
+struct PhotoDownloadItemRef: Codable, Hashable, Sendable {
+    let batchId: String
+    let resultId: String
+}
+
+struct BatchPhotoDownloadURLsRequest: Encodable, Sendable {
+    let deviceId: String
+    let deviceSecret: String
+    let items: [PhotoDownloadItemRef]
+}
+
+struct BatchPhotoDownloadURLItem: Decodable, Sendable {
+    let batchId: String
+    let resultId: String
+    let url: URL?
+    let headers: [String: String]?
+    let error: String?
+}
+
+struct BatchPhotoDownloadURLsResponse: Decodable, Sendable {
+    let items: [BatchPhotoDownloadURLItem]
 }

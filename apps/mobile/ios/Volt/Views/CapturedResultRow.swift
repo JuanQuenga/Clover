@@ -2,6 +2,10 @@ import SwiftUI
 
 extension ScanResult {
     var galleryPhoto: GalleryPhoto {
+        galleryPhoto(remoteLoader: nil)
+    }
+
+    func galleryPhoto(remoteLoader: (@Sendable () async -> UIImage?)?) -> GalleryPhoto {
         let result = self
         let status: HistoryCaptureStatus = switch deliveryState {
         case .sent: .sent
@@ -9,14 +13,22 @@ extension ScanResult {
         case .failed: .failed
         case .saved: .unsent
         }
-        return GalleryPhoto(id: id, capturedAt: capturedAt, status: status, isStored: hasPhoto) {
-            result.loadPhotoData().flatMap(UIImage.init(data:))
-        }
+        return GalleryPhoto(
+            id: id,
+            capturedAt: capturedAt,
+            status: status,
+            isStored: hasPhoto,
+            image: {
+                result.loadPhotoData().flatMap(UIImage.init(data:))
+            },
+            loadRemoteImage: remoteLoader
+        )
     }
 }
 
 /// A contiguous photo run in a history session, shown with the shared strip and viewer.
 struct CaptureHistoryPhotoBatch: View {
+    @Environment(ScannerStore.self) private var store
     let batch: PhotoBatch
     let onResend: (ScanResult) -> Void
     let onDelete: (ScanResult) -> Void
@@ -24,11 +36,22 @@ struct CaptureHistoryPhotoBatch: View {
     var body: some View {
         HistoryPhotoStrip(
             title: batch.title,
-            photos: batch.results.map(\.galleryPhoto),
+            photos: batch.results.map(galleryPhoto(for:)),
             onSend: { photo in result(for: photo).map(onResend) },
             onDelete: { photo in result(for: photo).map(onDelete) },
             onDeleteAll: { batch.results.forEach(onDelete) }
         )
+    }
+
+    private func galleryPhoto(for result: ScanResult) -> GalleryPhoto {
+        guard result.isRemotePhoto, let batchId = result.batchId else {
+            return result.galleryPhoto
+        }
+        let serverResultId = result.serverResultId
+        let workspace = store.cloudWorkspace
+        return result.galleryPhoto {
+            await workspace.loadRemotePhoto(batchId: batchId, resultId: serverResultId)
+        }
     }
 
     private func result(for photo: GalleryPhoto) -> ScanResult? {
@@ -38,6 +61,7 @@ struct CaptureHistoryPhotoBatch: View {
 
 /// A `ScanResult` in history, rendered with the shared `HistoryCaptureRow`.
 struct CapturedResultRow: View {
+    @Environment(ScannerStore.self) private var store
     let result: ScanResult
     let canResend: Bool
     let onResend: () -> Void
@@ -56,12 +80,23 @@ struct CapturedResultRow: View {
             onDelete: onDelete
         ) {
             if result.kind == .photo, result.hasPhoto {
-                GalleryPhotoImage(photo: result.galleryPhoto, maxPixelSize: 120)
+                GalleryPhotoImage(photo: resolvedGalleryPhoto, maxPixelSize: 120)
                     .frame(width: 40, height: 40)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 HistoryCaptureIcon(symbol: classification.symbol, color: iconColor)
             }
+        }
+    }
+
+    private var resolvedGalleryPhoto: GalleryPhoto {
+        guard result.isRemotePhoto, let batchId = result.batchId else {
+            return result.galleryPhoto
+        }
+        let serverResultId = result.serverResultId
+        let workspace = store.cloudWorkspace
+        return result.galleryPhoto {
+            await workspace.loadRemotePhoto(batchId: batchId, resultId: serverResultId)
         }
     }
 

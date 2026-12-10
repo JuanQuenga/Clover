@@ -93,6 +93,9 @@ final class ScannerStore {
     var activeCaptureBatchId: String?
     var capturePhotoBatch: (id: String, expiresAt: Date)?
     var resumedPhotoBatchId: String?
+    var recentlyDeletedLabel: String?
+    @ObservationIgnored var recentlyDeletedResult: (result: ScanResult, cachedRemote: [SyncedWorkspaceResult])?
+    @ObservationIgnored var undoDeleteTask: Task<Void, Never>?
     @ObservationIgnored let captureFailureFeedback = UINotificationFeedbackGenerator()
     @ObservationIgnored let captureFailureImpactFeedback = UIImpactFeedbackGenerator(style: .heavy)
 
@@ -105,6 +108,47 @@ final class ScannerStore {
         applyScreenshotFixturesIfNeeded()
         cloudWorkspace.setDeliveryResolutionHandler { [weak self] resolution in
             self?.applyDeliveryResolution(resolution)
+        }
+        cloudWorkspace.setHistoryDidChangeHandler { [weak self] in
+            self?.refreshMergedResults()
+        }
+    }
+
+    func refreshMergedResults() {
+        guard !ScreenshotScenario.isEnabled else { return }
+        let existingById = Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0) })
+        let merged = cloudWorkspace.syncedResults.map { item -> ScanResult in
+            guard let existing = existingById[item.id] else { return item }
+            var next = item
+            if next.imageData == nil {
+                next.imageData = existing.imageData
+            }
+            if existing.deliveryState == .sending {
+                next.deliveryState = .sending
+            }
+            return next
+        }
+        results = merged
+    }
+
+    func refreshWorkspaceHistory() async {
+        await cloudWorkspace.refreshWorkspaceHistory(force: true)
+        refreshMergedResults()
+    }
+
+    func undoLastDelete() {
+        undoDeleteTask?.cancel()
+        undoDeleteTask = nil
+        guard let deleted = recentlyDeletedResult else { return }
+        recentlyDeletedResult = nil
+        recentlyDeletedLabel = nil
+        cloudWorkspace.restoreWorkspaceResults(
+            resultIds: [deleted.result.serverResultId],
+            cachedItems: deleted.cachedRemote
+        )
+        if !results.contains(where: { $0.id == deleted.result.id }) {
+            results.insert(deleted.result, at: 0)
+            results.sort { $0.capturedAt > $1.capturedAt }
         }
     }
 
@@ -136,6 +180,13 @@ final class ScannerStore {
 
     @discardableResult
     func resumeCaptureSession(batchId: String) -> String {
+        let currentDeviceId = cloudWorkspace.credential?.deviceId
+        let hasForeignOrigin = results.contains {
+            $0.batchId == batchId && $0.sourceDeviceId != nil && $0.sourceDeviceId != currentDeviceId
+        }
+        if hasForeignOrigin {
+            return beginCaptureSession()
+        }
         activeCaptureBatchId = batchId
         resumedPhotoBatchId = batchId
         return batchId

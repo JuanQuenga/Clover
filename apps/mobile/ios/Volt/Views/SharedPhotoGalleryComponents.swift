@@ -11,6 +11,7 @@ struct GalleryPhoto: Identifiable {
     /// False when the phone no longer has the bytes (builds ≤ 74 deleted photos after upload).
     var isStored = true
     let image: () -> UIImage?
+    var loadRemoteImage: (@Sendable () async -> UIImage?)? = nil
 }
 
 @MainActor
@@ -54,7 +55,15 @@ struct GalleryPhotoImage: View {
                     image = cached
                     return
                 }
-                let prepared = await photo.image()?.byPreparingThumbnail(ofSize: CGSize(width: maxPixelSize, height: maxPixelSize))
+                let loaded: UIImage?
+                if let local = photo.image() {
+                    loaded = local
+                } else if let loadRemote = photo.loadRemoteImage {
+                    loaded = await loadRemote()
+                } else {
+                    loaded = nil
+                }
+                let prepared = await loaded?.byPreparingThumbnail(ofSize: CGSize(width: maxPixelSize, height: maxPixelSize))
                 if let prepared { GalleryThumbnailCache.images.setObject(prepared, forKey: key) }
                 image = prepared
             }
@@ -250,7 +259,11 @@ struct PhotoGalleryViewer: View {
         .task(id: selection) {
             shareImage = nil
             guard let current, current.isStored else { return }
-            shareImage = current.image()
+            if let local = current.image() {
+                shareImage = local
+            } else if let loadRemote = current.loadRemoteImage {
+                shareImage = await loadRemote()
+            }
         }
         .onChange(of: photos.map(\.id)) { oldIDs, newIDs in
             guard !newIDs.contains(selection) else { return }
@@ -352,7 +365,11 @@ private struct GalleryPage: View {
         }
         .task(id: photo.id) {
             guard photo.isStored else { return }
-            image = photo.image()
+            if let local = photo.image() {
+                image = local
+            } else if let loadRemote = photo.loadRemoteImage {
+                image = await loadRemote()
+            }
         }
     }
 }

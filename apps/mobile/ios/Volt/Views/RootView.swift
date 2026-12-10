@@ -83,6 +83,7 @@ struct RootView: View {
             case .active:
                 store.cloudWorkspace.setSubscriptionsActive(true)
                 store.cloudWorkspace.requestSync()
+                store.cloudWorkspace.triggerWorkspaceDeltaPull()
                 store.pruneExpiredHistory()
             case .background:
                 store.cloudWorkspace.setSubscriptionsActive(false)

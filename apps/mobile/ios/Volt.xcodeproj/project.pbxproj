@@ -97,6 +97,8 @@
 		B50000000000000000000006 /* DurableCaptureOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C50000000000000000000006 /* DurableCaptureOutbox.swift */; };
 		B50000000000000000000007 /* MobileCloudAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C50000000000000000000007 /* MobileCloudAPIClient.swift */; };
 		B50000000000000000000008 /* CloudWorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C50000000000000000000008 /* CloudWorkspaceStore.swift */; };
+		B90000000000000000000001 /* WorkspaceHistoryCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = C90000000000000000000001 /* WorkspaceHistoryCache.swift */; };
+		B90000000000000000000002 /* CloudWorkspaceStore+Sync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C90000000000000000000002 /* CloudWorkspaceStore+Sync.swift */; };
 		B60000000000000000000001 /* CaptureModeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60000000000000000000001 /* CaptureModeCards.swift */; };
 		B60000000000000000000003 /* CloudTargetPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60000000000000000000003 /* CloudTargetPickerSheet.swift */; };
 		B60000000000000000000004 /* AuthenticationLandingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60000000000000000000004 /* AuthenticationLandingView.swift */; };
@@ -230,6 +232,8 @@
 		C50000000000000000000006 /* DurableCaptureOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurableCaptureOutbox.swift; sourceTree = "<group>"; };
 		C50000000000000000000007 /* MobileCloudAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileCloudAPIClient.swift; sourceTree = "<group>"; };
 		C50000000000000000000008 /* CloudWorkspaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudWorkspaceStore.swift; sourceTree = "<group>"; };
+		C90000000000000000000001 /* WorkspaceHistoryCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceHistoryCache.swift; sourceTree = "<group>"; };
+		C90000000000000000000002 /* CloudWorkspaceStore+Sync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudWorkspaceStore+Sync.swift; sourceTree = "<group>"; };
 		C60000000000000000000001 /* CaptureModeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModeCards.swift; sourceTree = "<group>"; };
 		C60000000000000000000003 /* CloudTargetPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudTargetPickerSheet.swift; sourceTree = "<group>"; };
 		C60000000000000000000004 /* AuthenticationLandingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticationLandingView.swift; sourceTree = "<group>"; };
@@ -371,6 +375,8 @@
 			children = (
 				C10000000000000000000012 /* CloudPhotoRendition.swift */,
 				C50000000000000000000008 /* CloudWorkspaceStore.swift */,
+				C90000000000000000000002 /* CloudWorkspaceStore+Sync.swift */,
+				C90000000000000000000001 /* WorkspaceHistoryCache.swift */,
 				A8EDDF2FBE9A7668EBE3ED70 /* CloudComputerSubscriptions.swift */,
 				C50000000000000000000005 /* DeviceCredentialStore.swift */,
 				C50000000000000000000006 /* DurableCaptureOutbox.swift */,
@@ -671,6 +677,8 @@
 				B50000000000000000000002 /* CloudCaptureRecord.swift in Sources */,
 				B50000000000000000000001 /* CloudDeviceCredential.swift in Sources */,
 				B50000000000000000000008 /* CloudWorkspaceStore.swift in Sources */,
+				B90000000000000000000002 /* CloudWorkspaceStore+Sync.swift in Sources */,
+				B90000000000000000000001 /* WorkspaceHistoryCache.swift in Sources */,
 				C214CA7B979DBF36E69A4C4B /* CloudComputerPageChain.swift in Sources */,
 				1CD72A9136FB17BC4048723E /* CloudComputerSubscriptions.swift in Sources */,
 				B70000000000000000000001 /* SpeechDictationService.swift in Sources */,
