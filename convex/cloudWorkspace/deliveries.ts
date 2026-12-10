@@ -19,7 +19,7 @@ const sweepExpiredCursorDeliveriesRef = makeFunctionReference<"mutation", Record
   "cloudWorkspace:sweepExpiredCursorDeliveries",
 );
 
-type CursorDeliveryInput = {
+export type CursorDeliveryInput = {
   deliveryId: string;
   resultId: string;
   targetDeviceId: string;
@@ -28,6 +28,16 @@ type CursorDeliveryInput = {
   format?: string;
   clientCreatedAt: number;
 };
+
+export const cursorDeliveryInputValidator = v.object({
+  deliveryId: v.string(),
+  resultId: v.string(),
+  targetDeviceId: v.string(),
+  kind: v.union(v.literal("barcode"), v.literal("text")),
+  text: v.string(),
+  format: v.optional(v.string()),
+  clientCreatedAt: v.number(),
+});
 
 // Bounded sweep: expires overdue pending cursor deliveries via
 // `by_state_and_expiresAt` and prunes terminal rows older than 24 hours so
@@ -159,7 +169,7 @@ export const acknowledgeDeliveryAsComputerHandler = async (ctx: MutationCtx, arg
     return { state: args.state };
   };
 
-async function queueCursorDeliveryForPrincipal(
+export async function queueCursorDeliveryForPrincipal(
   ctx: MutationCtx,
   principal: Principal,
   args: CursorDeliveryInput,
@@ -192,9 +202,12 @@ async function queueCursorDeliveryForPrincipal(
         q.eq("workspaceId", workspace._id).eq("resultId", args.resultId),
       )
       .unique();
+    // Guest App Clip grants may only deliver captures they created; enrolled
+    // workspace devices may also re-send synced captures from another device.
+    const sourceAllowed = principal.device !== undefined || result?.sourceDeviceId === sourceDeviceId;
     if (
       !result
-      || result.sourceDeviceId !== sourceDeviceId
+      || !sourceAllowed
       || result.deletedAt !== undefined
       || (result.kind !== "barcode" && result.kind !== "text" && result.kind !== "dictation")
     ) {

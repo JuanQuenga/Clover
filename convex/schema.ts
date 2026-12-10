@@ -101,6 +101,13 @@ export default defineSchema({
     recordCount: v.number(),
     byteCount: v.number(),
   }).index("by_workspaceId", ["workspaceId"]),
+  // Monotonic per-workspace change watermark so clients hold one tiny reactive
+  // subscription instead of keeping every snapshot page subscribed across auth refreshes.
+  workspaceSyncState: defineTable({
+    workspaceId: v.id("workspaces"),
+    seq: v.number(),
+    minAvailableSeq: v.number(),
+  }).index("by_workspaceId", ["workspaceId"]),
 
   workspaceEnrollments: defineTable({
     workspaceId: v.id("workspaces"),
@@ -182,11 +189,13 @@ export default defineSchema({
     status: v.union(v.literal("uploading"), v.literal("ready"), v.literal("deleted")),
     resultCount: v.number(),
     byteCount: v.number(),
+    syncSeq: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_workspaceId", ["workspaceId"])
-    .index("by_workspaceId_and_batchId", ["workspaceId", "batchId"]),
+    .index("by_workspaceId_and_batchId", ["workspaceId", "batchId"])
+    .index("by_workspaceId_and_syncSeq", ["workspaceId", "syncSeq"]),
 
   scanResults: defineTable({
     workspaceId: v.id("workspaces"),
@@ -207,12 +216,15 @@ export default defineSchema({
     objectPurgedAt: v.optional(v.number()),
     checksum: v.optional(v.string()),
     deletedAt: v.optional(v.number()),
+    photoReady: v.optional(v.boolean()),
+    syncSeq: v.optional(v.number()),
     clientCreatedAt: v.number(),
     createdAt: v.number(),
   })
     .index("by_workspaceId", ["workspaceId"])
     .index("by_workspaceId_and_batchId", ["workspaceId", "batchId"])
     .index("by_workspaceId_and_resultId", ["workspaceId", "resultId"])
+    .index("by_workspaceId_and_syncSeq", ["workspaceId", "syncSeq"])
     .index("by_retentionCheckAt", ["retentionCheckAt"])
     .index("by_purgeAfter", ["purgeAfter"])
     .index("by_objectPurgedAt", ["objectPurgedAt"]),

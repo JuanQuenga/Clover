@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useConvex, useConvexAuth, type ConvexReactClient } from "convex/react";
-import { subscribeWorkspaceSnapshot } from "@volt/scanner-protocol";
+import { subscribeWorkspaceHeadDelta } from "@volt/scanner-protocol";
 import { api } from "../../../../convex/_generated/api";
 import { createWorkspaceSync } from "../cloud-scanner/workspace-sync";
 import { useSidepanelSignedIn, useSidepanelUserId } from "../components/access/ExtensionAccess";
@@ -163,17 +163,18 @@ export function useCloudWorkspaceSnapshot(): CloudWorkspaceSnapshotState {
     void binding.then(() => {
       if (!active || subject === null) return;
       setVerifiedSubject(subject);
-      stop = subscribeWorkspaceSnapshot({
-      subscribe: (args, onValue, onError) => {
-        const query = convex.watchQuery(api.cloudWorkspace.workspaceSnapshotPage, args);
+      stop = subscribeWorkspaceHeadDelta({
+      subscribeHead: (onValue, onError) => {
+        const query = convex.watchQuery(api.cloudWorkspace.workspaceSyncHead, {});
         const update = () => {
-          try { const page = query.localQueryResult(); if (page !== undefined) onValue(page); }
+          try { const head = query.localQueryResult(); if (head !== undefined) onValue(head); }
           catch (error) { onError(error); }
         };
-        const stop = query.onUpdate(update);
+        const stopWatch = query.onUpdate(update);
         update();
-        return stop;
+        return stopWatch;
       },
+      fetchDelta: (args) => convex.query(api.cloudWorkspace.workspaceDeltaPage, args),
       onSnapshot: (value) => {
         if (!active) return;
         setSnapshotError(null);

@@ -5,6 +5,7 @@ import * as devices from "./cloudWorkspace/devices";
 import * as dictation from "./cloudWorkspace/dictation";
 import * as batches from "./cloudWorkspace/batches";
 import * as snapshot from "./cloudWorkspace/snapshot";
+import * as syncState from "./cloudWorkspace/syncState";
 import * as photos from "./cloudWorkspace/photos";
 import * as deliveries from "./cloudWorkspace/deliveries";
 
@@ -170,6 +171,40 @@ export const workspaceSnapshotPage = query({
   handler: snapshot.workspaceSnapshotPageHandler,
 });
 
+export const workspaceSyncHead = query({
+  args: syncState.workspaceSyncHeadArgs,
+  returns: syncState.workspaceSyncHeadReturns,
+  handler: syncState.workspaceSyncHeadHandler,
+});
+
+export const workspaceSyncHeadForDevice = query({
+  args: syncState.workspaceSyncHeadForDeviceArgs,
+  returns: syncState.workspaceSyncHeadForDeviceReturns,
+  handler: syncState.workspaceSyncHeadForDeviceHandler,
+});
+
+export const workspaceDeltaPage = query({
+  args: syncState.workspaceDeltaPageArgs,
+  returns: syncState.workspaceDeltaPageReturns,
+  handler: syncState.workspaceDeltaPageHandler,
+});
+
+export const mobileWorkspaceSync = query({
+  args: syncState.mobileWorkspaceSyncArgs,
+  returns: syncState.mobileWorkspaceSyncReturns,
+  handler: syncState.mobileWorkspaceSyncHandler,
+});
+
+export const deleteWorkspaceResultsForDevice = mutation({
+  args: batches.deleteWorkspaceResultsForDeviceArgs,
+  handler: batches.deleteWorkspaceResultsForDeviceHandler,
+});
+
+export const restoreWorkspaceResultsForDevice = mutation({
+  args: batches.restoreWorkspaceResultsForDeviceArgs,
+  handler: batches.restoreWorkspaceResultsForDeviceHandler,
+});
+
 export { PRESIGN_TTL_SECONDS } from "./cloudWorkspace/photos";
 export const photoManifestForFinalize = internalQuery({
   args: photos.photoManifestForFinalizeArgs,
@@ -196,6 +231,11 @@ export const authorizePhotoAccess = internalQuery({
   handler: photos.authorizePhotoAccessHandler,
 });
 
+export const authorizePhotoBatchAccess = internalQuery({
+  args: photos.authorizePhotoBatchAccessArgs,
+  handler: photos.authorizePhotoBatchAccessHandler,
+});
+
 export const createPhotoUploadUrl = action({
   args: photos.createPhotoUploadUrlArgs,
   handler: photos.createPhotoUploadUrlHandler,
@@ -209,6 +249,11 @@ export const createGuestPhotoUploadUrl = action({
 export const createPhotoDownloadUrl = action({
   args: photos.createPhotoDownloadUrlArgs,
   handler: photos.createPhotoDownloadUrlHandler,
+});
+
+export const createPhotoDownloadUrls = action({
+  args: photos.createPhotoDownloadUrlsArgs,
+  handler: photos.createPhotoDownloadUrlsHandler,
 });
 
 export { presignR2 } from "./cloudWorkspace/photos";

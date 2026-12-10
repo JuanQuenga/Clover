@@ -120,7 +120,8 @@ test("the offscreen workspace signs in from the shared Clerk session itself", ()
 test("workspace sync is reactive without sidepanel reconciliation chatter", () => {
   assert.match(offscreenWorkspace, /new ConvexClient/);
   assert.match(offscreenWorkspace, /setAuth\(getClerkToken/);
-  assert.match(offscreenWorkspace, /api\.cloudWorkspace\.workspaceSnapshot/);
+  assert.match(offscreenWorkspace, /api\.cloudWorkspace\.workspaceSyncHead/);
+  assert.match(offscreenWorkspace, /api\.cloudWorkspace\.workspaceDeltaPage/);
   assert.match(offscreenWorkspace, /api\.cloudWorkspace\.pendingCursorDeliveries/);
   assert.match(offscreenWorkspace, /getMobileScannerExtensionIdentity/);
   assert.match(offscreenWorkspace, /api\.cloudWorkspace\.acknowledgeCursorDelivery/);
@@ -149,13 +150,15 @@ test("the sidepanel owns a Convex subscription that cannot be stranded by the of
   // The panel talks to Convex directly — no relay through the service worker or
   // the offscreen document, which is exactly what used to leave it empty.
   assert.match(snapshotHook, /useConvex\(\)/);
-  assert.match(snapshotHook, /api\.cloudWorkspace\.workspaceSnapshot/);
+  assert.match(snapshotHook, /api\.cloudWorkspace\.workspaceSyncHead/);
+  assert.match(snapshotHook, /api\.cloudWorkspace\.workspaceDeltaPage/);
   assert.match(snapshotHook, /api\.cloudWorkspace\.createPhotoDownloadUrl/);
   assert.doesNotMatch(snapshotHook, /chrome\.runtime\.sendMessage/);
   assert.match(sidepanelEntry, /ConvexProviderWithClerk/);
   assert.match(sidepanelEntry, /useAuth=\{useAuth\}/);
   // The offscreen subscription stays: it is the panel-closed path.
-  assert.match(offscreenWorkspace, /api\.cloudWorkspace\.workspaceSnapshot/);
+  assert.match(offscreenWorkspace, /api\.cloudWorkspace\.workspaceSyncHead/);
+  assert.match(offscreenWorkspace, /api\.cloudWorkspace\.workspaceDeltaPage/);
   // A failed sync says so instead of showing an empty timeline.
   assert.match(mobileScanner, /useCloudWorkspaceSnapshot\(\)/);
   assert.match(mobileScanner, /cloudWorkspace\.error/);

@@ -1,4 +1,4 @@
-import { subscribeWorkspaceSnapshot, fetchWorkspaceSnapshot } from "@volt/scanner-protocol";
+import { subscribeWorkspaceHeadDelta, fetchWorkspaceHeadDelta } from "@volt/scanner-protocol";
 import type { createClerkClient } from "@clerk/chrome-extension/client";
 import { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
@@ -415,8 +415,9 @@ export class CloudWorkspaceSubscriptions {
     if (epoch !== this.accountEpoch) return;
     this.installationId = identity.installId;
     const snapshotSubject = this.clerkSubject;
-    this.workspaceSnapshotUnsubscribe = subscribeWorkspaceSnapshot({
-      subscribe: (args, onValue, onError) => this.client.onUpdate(api.cloudWorkspace.workspaceSnapshotPage, args, onValue, onError),
+    this.workspaceSnapshotUnsubscribe = subscribeWorkspaceHeadDelta({
+      subscribeHead: (onValue, onError) => this.client.onUpdate(api.cloudWorkspace.workspaceSyncHead, {}, onValue, onError),
+      fetchDelta: (args) => this.client.query(api.cloudWorkspace.workspaceDeltaPage, args),
       onSnapshot: (snapshot) => {
         this.lastSnapshot = snapshot;
         void chrome.runtime.sendMessage({
@@ -505,7 +506,7 @@ export class CloudWorkspaceSubscriptions {
     const envelope = (snapshot: unknown) => ({ snapshot, subject, accountEpoch });
     if (!subject) return envelope(null);
     try {
-      const snapshot = await fetchWorkspaceSnapshot((args) => this.client.query(api.cloudWorkspace.workspaceSnapshotPage, args));
+      const snapshot = await fetchWorkspaceHeadDelta((args) => this.client.query(api.cloudWorkspace.workspaceDeltaPage, args));
       if (this.clerkSubject !== subject || this.accountEpoch !== accountEpoch) return envelope(null);
       this.lastSnapshot = snapshot;
       return envelope(snapshot);

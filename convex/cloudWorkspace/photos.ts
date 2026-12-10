@@ -250,6 +250,108 @@ export const createPhotoDownloadUrlHandler = async (ctx: ActionCtx, args: Object
     return presignR2("GET", photo.objectKey);
   };
 
+const MAX_PHOTO_DOWNLOAD_BATCH = 20;
+
+export const authorizePhotoBatchAccessArgs = {
+  deviceId: v.optional(v.string()),
+  deviceSecret: v.optional(v.string()),
+  clerkUserId: v.optional(v.string()),
+  items: v.array(v.object({ batchId: v.string(), resultId: v.string() })),
+};
+export const authorizePhotoBatchAccessHandler = async (
+  ctx: QueryCtx,
+  args: ObjectType<typeof authorizePhotoBatchAccessArgs>,
+): Promise<Array<{ batchId: string; resultId: string; objectKey: string | null; error?: string }>> => {
+  let workspace: Doc<"workspaces"> | null = null;
+  if (args.clerkUserId) {
+    workspace = await workspaceForUser(ctx, args.clerkUserId);
+  } else if (args.deviceId && args.deviceSecret) {
+    const principal = await requireDevicePrincipal(ctx, {
+      deviceId: args.deviceId,
+      deviceSecret: args.deviceSecret,
+    });
+    workspace = principal.workspace;
+  }
+  if (!workspace) throw new ConvexError("Authentication required");
+  const requested = args.items.slice(0, MAX_PHOTO_DOWNLOAD_BATCH);
+  const batchCache = new Map<string, Doc<"resultBatches"> | null>();
+  const authorized: Array<{ batchId: string; resultId: string; objectKey: string | null; error?: string }> = [];
+  for (const item of requested) {
+    let batch = batchCache.get(item.batchId);
+    if (batch === undefined) {
+      batch = await ctx.db
+        .query("resultBatches")
+        .withIndex("by_workspaceId_and_batchId", (q) =>
+          q.eq("workspaceId", workspace._id).eq("batchId", item.batchId),
+        )
+        .unique();
+      batchCache.set(item.batchId, batch);
+    }
+    const result = await ctx.db
+      .query("scanResults")
+      .withIndex("by_workspaceId_and_resultId", (q) =>
+        q.eq("workspaceId", workspace._id).eq("resultId", item.resultId),
+      )
+      .unique();
+    if (!batch || !result || result.batchId !== item.batchId || result.kind !== "photo" || !result.objectKey) {
+      authorized.push({ batchId: item.batchId, resultId: item.resultId, objectKey: null, error: "Photo not found" });
+      continue;
+    }
+    if (result.deletedAt !== undefined || await resultIsExpired(ctx, result, workspace)) {
+      authorized.push({ batchId: item.batchId, resultId: item.resultId, objectKey: null, error: "Photo was deleted or expired" });
+      continue;
+    }
+    if (batch.status !== "ready") {
+      authorized.push({ batchId: item.batchId, resultId: item.resultId, objectKey: null, error: "Photo is not ready" });
+      continue;
+    }
+    authorized.push({ batchId: item.batchId, resultId: item.resultId, objectKey: result.objectKey });
+  }
+  return authorized;
+};
+
+const authorizePhotoBatchAccessRef = makeFunctionReference<
+  "query",
+  {
+    deviceId?: string;
+    deviceSecret?: string;
+    clerkUserId?: string;
+    items: Array<{ batchId: string; resultId: string }>;
+  },
+  Array<{ batchId: string; resultId: string; objectKey: string | null; error?: string }>
+>("cloudWorkspace:authorizePhotoBatchAccess");
+
+export const createPhotoDownloadUrlsArgs = {
+  deviceId: v.optional(v.string()),
+  deviceSecret: v.optional(v.string()),
+  items: v.array(v.object({ batchId: v.string(), resultId: v.string() })),
+};
+export const createPhotoDownloadUrlsHandler = async (
+  ctx: ActionCtx,
+  args: ObjectType<typeof createPhotoDownloadUrlsArgs>,
+) => {
+  const identity = await ctx.auth.getUserIdentity();
+  const entries = await ctx.runQuery(authorizePhotoBatchAccessRef, {
+    ...args,
+    ...(identity ? { clerkUserId: identity.subject } : {}),
+  });
+  return {
+    items: await Promise.all(
+      entries.map(async (entry) => {
+        if (!entry.objectKey) {
+          return { batchId: entry.batchId, resultId: entry.resultId, error: entry.error ?? "Photo not found" };
+        }
+        const presigned = await presignR2("GET", entry.objectKey);
+        return {
+          batchId: entry.batchId,
+          resultId: entry.resultId,
+          ...presigned,
+        };
+      }),
+    ),
+  };
+};
+
 function requiredEnv(name: string) {
   const value = process.env[name];
   if (!value) throw new ConvexError(`${name} is not configured`);
