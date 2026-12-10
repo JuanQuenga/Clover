@@ -95,6 +95,7 @@ async function setup({ url = products[0].url, reusable = true, hardLoad = false,
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   hooks.slots = [];
   hooks.cursor = 0;
   hooks.effects = [];
@@ -102,36 +103,44 @@ afterEach(() => {
 });
 
 test.each(["Next product you haven't viewed", "Product 2"])("%s swaps the product in place and marks it, without a reload", async (label) => {
+  vi.useFakeTimers();
   const app = await setup();
   button(app.tree, label)();
-  await vi.waitFor(() => expect(app.saved().currentId).toBe(products[1].id));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(app.saved().currentId).toBe(products[1].id);
   expect(app.saved().marks[products[1].id]).toBe("done");
   expect(app.update).toHaveBeenCalledExactlyOnceWith(7, { active: true });
   expect(app.create).not.toHaveBeenCalled();
 });
 
 test("Shopify ignoring the route gets exactly one normal load", async () => {
+  vi.useFakeTimers();
   const app = await setup({ probe: (path) => ({ path, old: true }) });
   button(app.tree, "Product 2")();
-  await vi.waitFor(() => expect(app.update).toHaveBeenCalledOnce(), { timeout: 6_000 });
+  await vi.advanceTimersByTimeAsync(4_500);
+  expect(app.update).toHaveBeenCalledOnce();
   expect(app.update).toHaveBeenCalledWith(7, { active: true, url: products[1].url });
   expect(app.saved().currentId).toBe(products[1].id);
-}, 10_000);
+});
 
 test.each([
   ["mid-swap", { probe: () => null }],
   ["while routing", { hardLoad: true }],
 ])("Shopify loading the product itself %s isn't loaded a second time", async (_, options) => {
+  vi.useFakeTimers();
   const app = await setup(options);
   button(app.tree, "Product 2")();
-  await vi.waitFor(() => expect(app.saved().currentId).toBe(products[1].id));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(app.saved().currentId).toBe(products[1].id);
   expect(app.update).toHaveBeenCalledExactlyOnceWith(7, { active: true });
 });
 
 test("Shopify's unsaved-changes prompt puts the selection back", async () => {
+  vi.useFakeTimers();
   const app = await setup({ probe: () => ({ path: "/store/sample/products/1", old: true }) });
   button(app.tree, "Product 2")();
-  await vi.waitFor(() => expect(app.update).toHaveBeenCalledOnce());
+  await vi.advanceTimersByTimeAsync(500);
+  expect(app.update).toHaveBeenCalledOnce();
   expect(app.update).toHaveBeenCalledWith(7, { active: true });
   expect(app.saved().currentId).toBe(products[0].id);
   expect(app.saved().marks[products[1].id]).toBeUndefined();
@@ -154,12 +163,14 @@ test("a review tab taken elsewhere is left alone and a new product tab is tracke
 });
 
 test("quick Next clicks advance through the latest review in the same tab", async () => {
+  vi.useFakeTimers();
   const app = await setup();
   const next = button(app.tree, "Next product you haven't viewed");
   next();
   next();
-  await vi.waitFor(() => expect(app.saved().currentId).toBe(products[2].id));
-  await vi.waitFor(() => expect(app.update).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(app.saved().currentId).toBe(products[2].id);
+  expect(app.update).toHaveBeenCalledTimes(2);
   expect(app.executeScript.mock.calls.filter(([call]) => call.func.name === "routeTo").map(([call]) => call.args[2]))
     .toEqual(["/store/sample/products/2", "/store/sample/products/3"]);
   expect(app.update.mock.calls).toEqual([[7, { active: true }], [7, { active: true }]]);

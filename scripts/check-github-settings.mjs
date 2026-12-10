@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 
 // Read-only. Run with a gh login that can read repository protection settings.
-const repo = "JuanQuenga/Volt";
+const repo = "JuanQuenga/Clover";
 function get(path) {
   return JSON.parse(execFileSync("gh", ["api", `repos/${repo}/${path}`], { encoding: "utf8" }));
 }

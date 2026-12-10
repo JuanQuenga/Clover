@@ -1,6 +1,3 @@
-/* global chrome */
-declare const chrome: any;
-
 import React, { useEffect, useState, useRef } from "react";
 import { Command } from "cmdk";
 import { TabManager, TabInfo } from "@/src/utils/tab-manager";
@@ -538,7 +535,7 @@ export function CMDKPalette({
 
   const openSettings = async () => {
     // Open settings page in a new tab
-    const optionsUrl = chrome.runtime.getURL("options.html");
+    const optionsUrl = chrome.runtime.getURL("/options.html");
     if (embedded) {
       await TabManager.updateCurrentTab(optionsUrl);
     } else {

@@ -118,23 +118,19 @@ function Install() {
             />
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-2">
+          <div className="mt-6 flex flex-wrap items-center gap-2">
             <a
-              href="chrome://newtab"
+              href="/dashboard"
               className="inline-flex items-center gap-2 rounded-[0.85rem] border border-slate-950 bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
             >
               <LayoutDashboard className="h-4 w-4 text-emerald-300" />
-              Continue to Clover
+              Open Clover dashboard
               <ExternalLink className="h-3.5 w-3.5 text-slate-300" />
             </a>
-            <a
-              href="chrome://extensions"
-              className="inline-flex items-center gap-2 rounded-[0.85rem] border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:border-slate-300 hover:bg-slate-50"
-            >
+            <span className="inline-flex items-center gap-2 rounded-[0.85rem] border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700">
               <Settings className="h-4 w-4 text-slate-500" />
-              Manage extensions
-              <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-            </a>
+              Open a new Chrome tab (Cmd/Ctrl+T) to launch Clover
+            </span>
           </div>
         </div>
 

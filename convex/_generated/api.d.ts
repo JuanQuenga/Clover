@@ -40,6 +40,7 @@ import type * as kioskRequests from "../kioskRequests.js";
 import type * as mobileSignIn from "../mobileSignIn.js";
 import type * as monetization from "../monetization.js";
 import type * as ocrFlags from "../ocrFlags.js";
+import type * as prefSync from "../prefSync.js";
 import type * as scannerPush from "../scannerPush.js";
 import type * as scannerSignal_cleanup from "../scannerSignal/cleanup.js";
 import type * as scannerSignal_httpAdapter from "../scannerSignal/httpAdapter.js";
@@ -105,6 +106,7 @@ declare const fullApi: ApiFromModules<{
   mobileSignIn: typeof mobileSignIn;
   monetization: typeof monetization;
   ocrFlags: typeof ocrFlags;
+  prefSync: typeof prefSync;
   scannerPush: typeof scannerPush;
   "scannerSignal/cleanup": typeof scannerSignal_cleanup;
   "scannerSignal/httpAdapter": typeof scannerSignal_httpAdapter;
