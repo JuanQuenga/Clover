@@ -94,7 +94,8 @@ type ClerkAuthState =
 
 const SIGNED_OUT_RECHECK_MS = 60_000;
 const SIGN_IN_SETTLE_MS = 6_000;
-const SIGN_IN_SETTLE_POLL_MS = 500;
+const SIGN_IN_SETTLE_POLL_MS = 50;
+const RECONCILE_INTERVAL_MS = 120_000;
 
 // createClerkClient({ background: true }) performs a full Frontend API
 // handshake on every call, so the reconcile loop must reuse one client instead
@@ -162,9 +163,9 @@ export function backgroundClerkClient() {
   return backgroundClerkPromise;
 }
 
-async function resolveClerkAuth(): Promise<ClerkAuthState> {
+async function resolveClerkAuth(forceRefresh = false): Promise<ClerkAuthState> {
   if (!CLERK_PUBLISHABLE_KEY) return { status: "unknown" };
-  if (!backgroundClerkPromise && Date.now() - lastSignedOutAt < SIGNED_OUT_RECHECK_MS) {
+  if (!forceRefresh && !backgroundClerkPromise && Date.now() - lastSignedOutAt < SIGNED_OUT_RECHECK_MS) {
     return { status: "signed-out" };
   }
   try {
@@ -179,7 +180,7 @@ async function resolveClerkAuth(): Promise<ClerkAuthState> {
     const token = await clerk.session.getToken({
       template: "convex",
       organizationId: clerk.organization?.id,
-      skipCache: true,
+      ...(forceRefresh ? { skipCache: true } : {}),
     });
     if (!token) {
       backgroundClerkPromise = null;
@@ -194,8 +195,8 @@ async function resolveClerkAuth(): Promise<ClerkAuthState> {
   }
 }
 
-export async function getClerkToken() {
-  const auth = await resolveClerkAuth();
+export async function getClerkToken(options?: { forceRefreshToken?: boolean }) {
+  const auth = await resolveClerkAuth(options?.forceRefreshToken === true);
   return auth.status === "signed-in" ? auth.token : null;
 }
 
@@ -262,18 +263,22 @@ export class CloudWorkspaceSubscriptions {
   // inside the signed-out recheck window. Wait briefly for it instead.
   private async requireSignedIn(message: string): Promise<string> {
     const deadline = Date.now() + SIGN_IN_SETTLE_MS;
-    // An explicit request re-checks Clerk now rather than trusting a recent
-    // signed-out result.
     lastSignedOutAt = 0;
+    // Fast path: when Clerk's cached session already matches the authenticated
+    // Convex client, avoid a live Clerk round trip and full reconcile pass.
+    const cached = await resolveClerkAuth(false);
+    if (cached.status === "signed-in") {
+      const cachedSubject = clerkSubjectFromToken(cached.token);
+      if (cachedSubject && this.clientAuthSubject() === cachedSubject) {
+        return cachedSubject;
+      }
+    } else if (cached.status === "signed-out") {
+      throw new Error(message);
+    }
     let armed = false;
     for (;;) {
       await this.reconcileAuthentication();
-      // Always ask Clerk who is signed in right now, and go ahead only once the
-      // Convex client is authenticated as that same account — never on a
-      // remembered subject from before a sign-out or an account switch. This asks
-      // Clerk again even though the reconcile pass may just have: reusing that
-      // answer could hand back the previous account mid-switch.
-      const auth = await resolveClerkAuth();
+      const auth = await resolveClerkAuth(false);
       if (auth.status === "signed-out") throw new Error(message);
       const subject = auth.status === "signed-in" ? clerkSubjectFromToken(auth.token) : null;
       if (subject && this.clientAuthSubject() === subject) return subject;
@@ -290,9 +295,11 @@ export class CloudWorkspaceSubscriptions {
     if (this.started) return;
     this.started = true;
     void this.reconcileAuthentication();
-    window.setInterval(() => {
-      void this.reconcileAuthentication();
-    }, 15_000);
+    if (typeof window !== "undefined") {
+      window.setInterval(() => {
+        void this.reconcileAuthentication();
+      }, RECONCILE_INTERVAL_MS);
+    }
   }
 
   // The service worker owns the mirrored client JWT and tells this document
@@ -339,10 +346,10 @@ export class CloudWorkspaceSubscriptions {
       intervalMs: COMPUTER_REGISTRATION_INTERVAL_MS,
       retryDelayMs: 5_000,
       timers: {
-        setInterval: (callback, delayMs) => window.setInterval(callback, delayMs),
-        clearInterval: (id) => window.clearInterval(id),
-        setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
-        clearTimeout: (id) => window.clearTimeout(id),
+        setInterval: (callback, delayMs) => Number(globalThis.setInterval(callback, delayMs)),
+        clearInterval: (id) => globalThis.clearInterval(id),
+        setTimeout: (callback, delayMs) => Number(globalThis.setTimeout(callback, delayMs)),
+        clearTimeout: (id) => globalThis.clearTimeout(id),
       },
       onError: (error) => {
         console.warn("[Volt Cloud Workspace] computer registration failed", error);
@@ -541,7 +548,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async createPhotoDownloadUrl(batchId: string, resultId: string) {
-    await this.reconcileAuthentication();
+    if (!this.clerkSubject) await this.reconcileAuthentication();
     if (!this.clerkSubject) throw new Error("Cloud workspace is not signed in.");
     return this.client.action(api.cloudWorkspace.createPhotoDownloadUrl, {
       batchId,
@@ -695,7 +702,7 @@ export class CloudWorkspaceSubscriptions {
     state: "delivered" | "failed",
     errorCode?: string,
   ) {
-    await this.reconcileAuthentication();
+    if (!this.installationId) await this.reconcileAuthentication();
     if (!this.installationId) throw new Error("Cloud workspace is not signed in.");
     return this.client.mutation(api.cloudWorkspace.acknowledgeCursorDelivery, {
       installationId: this.installationId,

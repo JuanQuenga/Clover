@@ -3,6 +3,8 @@ import { DEFAULT_SETTINGS, structuredCloneSettings } from "../domain/settings";
 
 export const CLOUD_SETTINGS_LOCAL_KEY = "volt.extensionSettings.cloud.v1";
 const PENDING_SETTINGS_LOCAL_KEY = "volt.extensionSettings.pending.v1";
+const CLOUD_SETTINGS_PULL_SESSION_KEY = "volt.extensionSettings.lastPull.v1";
+const CLOUD_SETTINGS_BACKGROUND_PULL_INTERVAL_MS = 15 * 60_000;
 // Chrome counts the key and serialized value toward its 8 KiB per-item sync quota.
 const MAX_SETTINGS_PAYLOAD_BYTES = 8192 - "cmdkSettings".length;
 
@@ -63,6 +65,7 @@ export function createCloudSettingsController({
 }: ControllerOptions) {
   let activeSubject: string | null = null;
   let activeRevision: number | null = null;
+  let appliedRevision: number | null = null;
   let applyingCloud = false;
   let initialized = false;
   let syncQueue = Promise.resolve();
@@ -122,7 +125,11 @@ export function createCloudSettingsController({
       throw new Error("Cloud settings exceed Chrome sync storage quota.");
     }
     const write = cloudWriteQueue.then(async () => {
-      if (activeSubject === subject && activeRevision !== null && activeRevision > envelope.revision) {
+      if (
+        activeSubject === subject
+        && activeRevision !== null
+        && (activeRevision > envelope.revision || appliedRevision === envelope.revision)
+      ) {
         const current = await chromeApi.storage.sync.get("cmdkSettings");
         return { settings: current.cmdkSettings, revision: activeRevision };
       }
@@ -141,14 +148,24 @@ export function createCloudSettingsController({
       });
       activeSubject = subject;
       activeRevision = envelope.revision;
+      appliedRevision = envelope.revision;
       return { settings: parsed, revision: envelope.revision };
     });
     cloudWriteQueue = write.then(() => undefined, () => undefined);
     return write;
   }
 
-  async function pull() {
+  async function pull(options: { force?: boolean } = {}) {
     await loadPending();
+    if (options.force === false && !pendingSettings) {
+      const session = chromeApi.storage.session;
+      const last = (await session?.get(CLOUD_SETTINGS_PULL_SESSION_KEY).catch(() => undefined))?.[CLOUD_SETTINGS_PULL_SESSION_KEY];
+      if (typeof last === "number" && Date.now() - last < CLOUD_SETTINGS_BACKGROUND_PULL_INTERVAL_MS) {
+        const local = await localSettings();
+        return { settings: local.settings, revision: local.metadata?.revision ?? null, source: "local" as const };
+      }
+      await session?.set({ [CLOUD_SETTINGS_PULL_SESSION_KEY]: Date.now() }).catch(() => undefined);
+    }
     const generation = ++operationGeneration;
     const local = await localSettings();
     const response = await sendOffscreenMessage({ action: "extensionSettingsOffscreenGet" });

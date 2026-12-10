@@ -114,12 +114,13 @@ export const liveDictationDraftsForComputerHandler = async (ctx: QueryCtx, args:
     ) {
       return [];
     }
-    const now = Date.now();
+    // Avoid Date.now() so Convex caches this subscription across ~50s Clerk JWT
+    // refreshes; expired drafts are pruned asynchronously by background sweeps.
     const draftsForRegistration = (registrationId: typeof computer._id | undefined) => ctx.db
       .query("dictationDrafts")
       .withIndex("by_workspaceId_targetDeviceId_targetRegistration_expires", q =>
         q.eq("workspaceId", workspace._id).eq("targetDeviceId", computer.deviceId)
-          .eq("targetRegistrationId", registrationId).gt("expiresAt", now),
+          .eq("targetRegistrationId", registrationId),
       ).order("desc").take(20);
     const bound = await draftsForRegistration(computer._id);
     // Pre-migration drafts remain visible on their original registration.

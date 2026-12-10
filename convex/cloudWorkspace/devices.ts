@@ -202,11 +202,16 @@ export const registerComputerHandler = async (ctx: MutationCtx, args: ObjectType
         lastSeenAt: now,
       });
     } else if (existing) {
-      await ctx.db.patch(existing._id, {
-        label: args.label,
-        lastSeenAt: now,
-        revokedAt: undefined,
-      });
+      // Only patch workspaceDevices when label/revocation actually changes;
+      // presence heartbeats live on workspacePresence so routine heartbeats
+      // never invalidate pendingCursorDeliveries or liveDictationDrafts queries.
+      if (existing.label !== args.label || existing.revokedAt !== undefined) {
+        await ctx.db.patch(existing._id, {
+          label: args.label,
+          lastSeenAt: now,
+          revokedAt: undefined,
+        });
+      }
       deviceId = existing._id;
     } else {
       deviceId = await ctx.db.insert("workspaceDevices", {
@@ -219,7 +224,7 @@ export const registerComputerHandler = async (ctx: MutationCtx, args: ObjectType
         lastSeenAt: now,
       });
     }
-    const ttlMs = Math.max(10_000, Math.min(args.ttlMs ?? 60_000, 120_000));
+    const ttlMs = Math.max(10_000, Math.min(args.ttlMs ?? 60_000, 180_000));
     const presence = await ctx.db
       .query("workspacePresence")
       .withIndex("by_deviceId", (q) => q.eq("deviceId", args.installationId))

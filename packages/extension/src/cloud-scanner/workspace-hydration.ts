@@ -1,7 +1,7 @@
 import {
   clearMobileScannerResultsStore,
   deleteMobileScannerResults,
-  listMobileScannerResults,
+  listMobileScannerResultIds,
   saveMobileScannerPhoto,
   saveMobileScannerScan,
 } from "../domain/mobile-scanner-results.ts";
@@ -108,23 +108,6 @@ async function photoBlob(result: CloudScannerResult, options: WorkspaceHydration
   return download.ok ? download.blob() : null;
 }
 
-async function blobToDataUrl(blob: Blob) {
-  if (typeof FileReader !== "undefined") {
-    return new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(reader.error ?? new Error("Cloud photo read failed"));
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.readAsDataURL(blob);
-    });
-  }
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return `data:${blob.type || "application/octet-stream"};base64,${btoa(binary)}`;
-}
-
 export async function resetWorkspaceHydration(isCurrent: () => boolean = () => true) {
   if (!isCurrent()) return;
   await clearMobileScannerResultsStore();
@@ -138,7 +121,7 @@ export async function hydrateWorkspaceReplica(
 ) {
   const isCurrent = options.isCurrent ?? (() => true);
   if (!isCurrent()) return null;
-  const existing = await listMobileScannerResults();
+  const existingIds = await listMobileScannerResultIds();
   if (!isCurrent()) return null;
   let origins = await loadOrigins();
   if (!isCurrent()) return null;
@@ -154,7 +137,7 @@ export async function hydrateWorkspaceReplica(
   );
   const plan = planWorkspaceHydration(
     replica,
-    new Set(existing.map((result) => result.id)),
+    existingIds,
     workspaceOriginIds,
   );
   if (plan.deletedIds.length > 0) await deleteMobileScannerResults(plan.deletedIds);
@@ -178,8 +161,6 @@ export async function hydrateWorkspaceReplica(
           failedCount += 1;
           return;
         }
-        const dataUrl = await blobToDataUrl(blob);
-        if (!isCurrent()) return;
         await saveMobileScannerPhoto({
           id: result.id,
           kind: "photo",
@@ -188,7 +169,7 @@ export async function hydrateWorkspaceReplica(
           mimeType: result.contentType ?? blob.type ?? "image/jpeg",
           size: result.byteCount ?? blob.size,
           capturedAt: result.capturedAt,
-          dataUrl,
+          blob,
         }, { batchId: result.batchId });
       } else {
         if (!result.value) return;

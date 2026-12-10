@@ -5,6 +5,7 @@ import { clearMobileScannerResultsStore } from "../domain/mobile-scanner-results
 vi.mock("../domain/mobile-scanner-results.ts", () => ({
   clearMobileScannerResultsStore: vi.fn(async () => {}),
   deleteMobileScannerResults: vi.fn(async () => {}),
+  listMobileScannerResultIds: vi.fn(async () => new Set()),
   listMobileScannerResults: vi.fn(async () => []),
   saveMobileScannerPhoto: vi.fn(async () => {}),
   saveMobileScannerScan: vi.fn(async () => {}),

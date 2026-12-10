@@ -214,7 +214,6 @@ const convexQueryDateNowAllowlist = new Set([
   "convex/cloudWorkspace/batches.ts",
   "convex/cloudWorkspace/deliveries.ts",
   "convex/cloudWorkspace/devices.ts",
-  "convex/cloudWorkspace/dictation.ts",
   "convex/cloudWorkspace/identity.ts",
   "convex/cloudWorkspace/photos.ts",
 ]);

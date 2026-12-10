@@ -205,6 +205,7 @@ describe("front-of-store inventory scan", () => {
   });
 
   test("waits for Shopify's query budget between pages", async () => {
+    vi.useFakeTimers();
     const cost = { requestedQueryCost: 802, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 302, restoreRate: 100 } };
     vi.stubGlobal("fetch", vi.fn<typeof fetch>()
       .mockResolvedValueOnce(page([node("1", [{ sku: "A-S1R1" }])], "cursor-1", { cost }))
@@ -217,6 +218,7 @@ describe("front-of-store inventory scan", () => {
   });
 
   test("details batches share the scan's query budget", async () => {
+    vi.useFakeTimers();
     // After the first page the bucket holds 500 points and refills 50 a second; the next page reserves 400.
     const cost = { requestedQueryCost: 400, throttleStatus: { maximumAvailable: 1000, currentlyAvailable: 500, restoreRate: 50 } };
     const mock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {

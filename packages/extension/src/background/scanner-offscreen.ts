@@ -55,6 +55,7 @@ export function createScannerOffscreenController({
 }: ScannerOffscreenControllerOptions) {
   let pushSubscriptionPromise: Promise<PushSubscriptionJSON | null> | null = null;
   let ensurePromise: Promise<EnsureResult> | null = null;
+  let knownReady = false;
 
   const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -131,6 +132,7 @@ export function createScannerOffscreenController({
     if (ensurePromise) return ensurePromise;
     ensurePromise = ensureScannerOffscreenDocumentOnce()
       .then((result) => {
+        knownReady = result.ok;
         if (!result.ok) log("Scanner offscreen document not ready:", result.reason);
         return result;
       })
@@ -145,6 +147,14 @@ export function createScannerOffscreenController({
   }
 
   async function sendScannerOffscreenMessage<TResponse = unknown>(message: unknown): Promise<TResponse> {
+    if (knownReady) {
+      try {
+        return await chromeApi.runtime.sendMessage(message);
+      } catch {
+        // Offscreen document may have been evicted by Chrome; re-ensure and retry once.
+        knownReady = false;
+      }
+    }
     const ensured = await ensureScannerOffscreenDocumentDetailed();
     if (!ensured.ok) {
       // Callers only ever log this string, so it has to carry the reason or the
