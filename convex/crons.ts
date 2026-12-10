@@ -37,7 +37,7 @@ crons.interval(
 
 crons.interval(
   "sweep mobile sign-in requests",
-  { seconds: 60 },
+  { hours: 1 },
   internal.mobileSignIn.sweep,
   {},
 );

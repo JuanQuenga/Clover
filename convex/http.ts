@@ -1,5 +1,9 @@
 import { chromeProfileAuth } from "./http/chromeProfileAuth";
-import { mobileSignInRedeemHandler, mobileSignInRequestHandler } from "./http/mobileSignIn";
+import {
+  mobileSignInCancelHandler,
+  mobileSignInRedeemHandler,
+  mobileSignInRequestHandler,
+} from "./http/mobileSignIn";
 import { shopifyCallback } from "./http/shopify";
 import { appUninstalled, customerDataRequest, customerRedact, shopRedact } from "./http/shopifyCompliance";
 import { options as shopifyAdminOptions, search as shopifyAdminSearch, status as shopifyAdminStatus, yesterday as shopifyAdminYesterday } from "./http/shopifyEmbeddedAdmin";
@@ -804,6 +808,10 @@ const appClipGuestBatchFinalizeHandler = appClipGuestBatchActionHandler("finaliz
 http.route({ path: "/api/mobile/sign-in/request", method: "POST", handler: mobileSignInRequestHandler });
 
 http.route({ path: "/api/mobile/sign-in/request", method: "OPTIONS", handler: mobileSignInRequestHandler });
+
+http.route({ path: "/api/mobile/sign-in/cancel", method: "POST", handler: mobileSignInCancelHandler });
+
+http.route({ path: "/api/mobile/sign-in/cancel", method: "OPTIONS", handler: mobileSignInCancelHandler });
 
 http.route({ path: "/api/mobile/sign-in/redeem", method: "POST", handler: mobileSignInRedeemHandler });
 

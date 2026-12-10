@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { CheckCircle2, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
 import QRCode from "qrcode";
 import { applyDocumentBrand } from "../../src/domain/extension-brand";
 import { useExtensionBrand } from "../../src/hooks/useExtensionBrand";
 import "./mobile-sign-in-popup.css";
 
+type ClosedReason = "dismissed" | "expired" | "finished";
+
 type PopupState =
   | { status: "loading" }
   | { status: "ready"; qrDataUrl: string; expiresAt: number }
   | { status: "mfa" }
-  | { status: "closed"; dismissed: boolean }
+  | { status: "closed"; reason: ClosedReason }
   | { status: "error"; error: string };
 
 const requestId = new URLSearchParams(window.location.search).get("requestId") ?? "";
@@ -40,7 +42,11 @@ function MobileSignInPopup() {
   const issueQr = useCallback(async () => {
     setState({ status: "loading" });
     try {
-      const value = await sendSignInMessage("mobileSignInIssueQr") as { qrCodeUrl?: unknown; expiresAt?: unknown };
+      const value = await sendSignInMessage("mobileSignInIssueQr") as {
+        qrCodeUrl?: unknown;
+        expiresAt?: unknown;
+        expiresInMs?: unknown;
+      };
       if (typeof value?.qrCodeUrl !== "string" || typeof value.expiresAt !== "number") {
         throw new Error("The sign-in QR response was incomplete.");
       }
@@ -50,11 +56,16 @@ function MobileSignInPopup() {
         errorCorrectionLevel: "M",
         color: { dark: "#1c1917", light: "#ffffff" },
       });
-      setState({ status: "ready", qrDataUrl, expiresAt: value.expiresAt });
+      const localExpiresAt =
+        typeof value.expiresInMs === "number" && Number.isFinite(value.expiresInMs)
+          ? Date.now() + Math.max(0, value.expiresInMs)
+          : value.expiresAt;
+      setNow(Date.now());
+      setState({ status: "ready", qrDataUrl, expiresAt: localExpiresAt });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes("SIGN_IN_MFA_REQUIRED")) setState({ status: "mfa" });
-      else if (message.includes("SIGN_IN_REQUEST_CLOSED")) setState({ status: "closed", dismissed: false });
+      else if (message.includes("SIGN_IN_REQUEST_CLOSED")) setState({ status: "closed", reason: "finished" });
       else setState({ status: "error", error: message });
     }
   }, []);
@@ -73,7 +84,7 @@ function MobileSignInPopup() {
     const listener = (message: unknown) => {
       const record = message as { action?: unknown; requestId?: unknown } | null;
       if (record?.action === "mobileSignInRequestClosed" && record.requestId === requestId) {
-        setState((current) => current.status === "closed" ? current : { status: "closed", dismissed: false });
+        setState((current) => current.status === "closed" ? current : { status: "closed", reason: "finished" });
       }
     };
     chrome.runtime.onMessage.addListener(listener);
@@ -87,7 +98,7 @@ function MobileSignInPopup() {
   }, [state.status]);
 
   useEffect(() => {
-    if (state.status === "ready" && state.expiresAt <= now) setState({ status: "closed", dismissed: false });
+    if (state.status === "ready" && state.expiresAt <= now) setState({ status: "closed", reason: "expired" });
   }, [now, state]);
 
   useEffect(() => {
@@ -100,7 +111,7 @@ function MobileSignInPopup() {
     setDismissing(true);
     try {
       await sendSignInMessage("mobileSignInDismiss");
-      setState({ status: "closed", dismissed: true });
+      setState({ status: "closed", reason: "dismissed" });
     } catch (error) {
       setState({ status: "error", error: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -125,20 +136,24 @@ function MobileSignInPopup() {
       ) : (
         <div className="popup-message">
           {state.status === "loading" ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-          {state.status === "closed" ? <CheckCircle2 aria-hidden="true" /> : null}
+          {state.status === "closed" && state.reason === "finished" ? <CheckCircle2 aria-hidden="true" /> : null}
+          {state.status === "closed" && state.reason === "expired" ? <Clock aria-hidden="true" /> : null}
+          {state.status === "closed" && state.reason === "dismissed" ? <X aria-hidden="true" /> : null}
           {state.status === "mfa" ? <ShieldAlert aria-hidden="true" /> : null}
           {state.status === "error" ? <X aria-hidden="true" /> : null}
           <strong>
             {state.status === "loading" && "Preparing QR"}
-            {state.status === "closed" && (state.dismissed ? "Request declined" : "Request finished")}
+            {state.status === "closed" && state.reason === "dismissed" && "Request declined"}
+            {state.status === "closed" && state.reason === "expired" && "QR code expired"}
+            {state.status === "closed" && state.reason === "finished" && "Request finished"}
             {state.status === "mfa" && "Use regular sign-in"}
             {state.status === "error" && "Could not show QR"}
           </strong>
           <p>
             {state.status === "loading" && "Creating a one-time sign-in code."}
-            {state.status === "closed" && (state.dismissed
-              ? "The iPhone was not signed in."
-              : "This sign-in request was used, declined, or expired.")}
+            {state.status === "closed" && state.reason === "dismissed" && "The iPhone was not signed in."}
+            {state.status === "closed" && state.reason === "expired" && "Send a new sign-in request from your iPhone to try again."}
+            {state.status === "closed" && state.reason === "finished" && "This sign-in request was used, declined, or expired."}
             {state.status === "mfa" && "Your account uses two-step verification, so QR sign-in is off. Sign in on your iPhone with your email and verification code instead."}
             {state.status === "error" && state.error}
           </p>
