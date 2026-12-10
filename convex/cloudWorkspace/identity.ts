@@ -73,12 +73,6 @@ export async function requireOrCreateAuthenticatedWorkspace(ctx: MutationCtx) {
   return requireOrCreateWorkspaceForClerkUser(ctx, identity.subject, identity.name);
 }
 
-export async function requireOrCreateAuthenticatedWorkspaceForDeviceBootstrap(ctx: MutationCtx) {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity) throw new ConvexError("Authentication required");
-  return requireOrCreateWorkspaceForClerkUser(ctx, identity.subject, identity.name);
-}
-
 export async function requireOrCreateWorkspaceForClerkUser(
   ctx: MutationCtx,
   clerkUserId: string,

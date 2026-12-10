@@ -119,10 +119,6 @@ export default defineConfig({
         matches: ["<all_urls>"],
       },
       {
-        resources: ["assets/images/*"],
-        matches: ["<all_urls>"],
-      },
-      {
         resources: ["assets/icons/*", "assets/icons/presets/*"],
         matches: ["<all_urls>"],
       },

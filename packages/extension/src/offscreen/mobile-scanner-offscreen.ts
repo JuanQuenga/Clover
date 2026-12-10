@@ -682,24 +682,3 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return false;
 });
-
-window.addEventListener("gamepadconnected", (event) => {
-  void chrome.runtime.sendMessage({
-    action: "gamepadConnected",
-    gamepad: {
-      index: event.gamepad.index,
-      id: event.gamepad.id,
-      mapping: event.gamepad.mapping,
-    },
-  });
-});
-
-window.addEventListener("gamepaddisconnected", (event) => {
-  void chrome.runtime.sendMessage({
-    action: "gamepadDisconnected",
-    gamepad: {
-      index: event.gamepad.index,
-      id: event.gamepad.id,
-    },
-  });
-});

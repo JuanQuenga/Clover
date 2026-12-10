@@ -1,5 +1,5 @@
 import { httpAction } from "../_generated/server";
-import { readBoundedJson as readJson } from "./clerkBackend";
+import { mintSignInTicket, readBoundedJson as readJson } from "./clerkBackend";
 
 type ErrorCode = "not_configured" | "invalid_request" | "invalid_google_token" | "profile_mismatch" | "account_not_linked" | "account_not_allowed" | "mfa_required" | "upstream_unavailable";
 class ProfileAuthError extends Error {
@@ -87,7 +87,7 @@ export const chromeProfileAuth = httpAction(async (_ctx, request) => {
   try {
     const authorization = request.headers.get("Authorization") ?? "";
     const token = /^Bearer ([^\s]{1,4096})$/.exec(authorization)?.[1];
-    if (!token || request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") throw new ProfileAuthError("invalid_request", 400);
+    if (!token || request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") throw new ProfileAuthError("invalid_request", 400);
     let body: Record<string, unknown>;
     try { body = object(await readJson(request.body, 1024)); }
     catch { throw new ProfileAuthError("invalid_request", 400); }
@@ -95,12 +95,7 @@ export const chromeProfileAuth = httpAction(async (_ctx, request) => {
     if (!/^[0-9]{1,64}$/.test(googleSubject) || Object.keys(body).length !== 1) throw new ProfileAuthError("invalid_request", 400);
     const identity = await googleIdentity(token, clientId, googleSubject);
     const userId = await clerkUser(identity, secret);
-    const signInToken = object(await upstream("https://api.clerk.com/v1/sign_in_tokens", {
-      method: "POST", headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: userId, expires_in_seconds: 60 }),
-    }));
-    const ticket = text(signInToken.token);
-    if (!ticket || ticket.length > 8192 || signInToken.user_id !== userId || signInToken.status !== "pending") throw new ProfileAuthError("upstream_unavailable", 503);
+    const ticket = await mintSignInTicket(userId, secret, 60);
     return respond({ ticket, userId }, 200);
   } catch (error) {
     const failure = error instanceof ProfileAuthError ? error : new ProfileAuthError("upstream_unavailable", 503);
