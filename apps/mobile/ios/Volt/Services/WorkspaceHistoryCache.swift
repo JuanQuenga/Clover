@@ -31,9 +31,9 @@ final class WorkspaceHistoryCache {
     private var persistTask: Task<Void, Never>?
 
     /// Bounded on-disk remote photo cache (~80 MB).
-    static let maxPhotoCacheBytes: Int64 = 80 * 1024 * 1024
-    static let previewMaxPixelSize = 1280
-    private static let persistDebounce: Duration = .milliseconds(150)
+    nonisolated static let maxPhotoCacheBytes: Int64 = 80 * 1024 * 1024
+    nonisolated static let previewMaxPixelSize = 1280
+    nonisolated private static let persistDebounce: Duration = .milliseconds(150)
 
     init(
         fileManager: FileManager = .default,
