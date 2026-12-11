@@ -1,3 +1,9 @@
+import {
+  SCANNER_TAB_INSERT_ACTION,
+  isExtensionTabUrl,
+  isNewTabScannerUrl,
+} from "../domain/newtab-scanner-insert.ts";
+
 type LogFn = (...args: unknown[]) => void;
 
 export type MobileCursorTarget = {
@@ -373,7 +379,9 @@ export function createScannerTextInserter({
       });
 
       const activeTabId = typeof tab?.id === "number" ? tab.id : null;
-      const trackedInsertionTarget = getTrackedTarget(activeTabId ?? -1);
+      const activeTabUrl = tab?.url ?? tab?.pendingUrl;
+      const activeIsNewTab = activeTabId !== null && isNewTabScannerUrl(activeTabUrl);
+      const trackedInsertionTarget = activeIsNewTab ? null : getTrackedTarget(activeTabId ?? -1);
       const targetTabId =
         typeof trackedInsertionTarget?.tabId === "number"
           ? trackedInsertionTarget.tabId
@@ -383,6 +391,11 @@ export function createScannerTextInserter({
         await copyWithOffscreen(text);
         return false;
       }
+
+      const targetTabUrl =
+        targetTabId === activeTabId
+          ? (activeTabUrl ?? trackedInsertionTarget?.url)
+          : trackedInsertionTarget?.url;
 
       const targetFrameId =
         typeof trackedInsertionTarget?.frameId === "number"
@@ -405,23 +418,39 @@ export function createScannerTextInserter({
               : 0,
         },
       ];
-      let injectionResults;
-      try {
-        injectionResults = await chromeApi.scripting.executeScript({
-          target: injectionTarget,
-          func: insertTextAtTrackedEditableFromBackground,
-          args: injectionArgs,
-        });
-      } catch (frameErr) {
-        if (targetFrameId === null) throw frameErr;
-        log("scanner frame insert fallback", frameErr instanceof Error ? frameErr.message : frameErr);
-        injectionResults = await chromeApi.scripting.executeScript({
-          target: { tabId: targetTabId },
-          func: insertTextAtTrackedEditableFromBackground,
-          args: injectionArgs,
-        });
+
+      let injectionResult: ScannerTextInsertionResult | null | undefined;
+      if (isExtensionTabUrl(targetTabUrl) && typeof chromeApi.tabs?.sendMessage === "function") {
+        injectionResult = (await chromeApi.tabs.sendMessage(targetTabId, {
+          action: SCANNER_TAB_INSERT_ACTION,
+          text,
+          options: injectionArgs[1],
+        })) as ScannerTextInsertionResult | null | undefined;
+        if (injectionResult?.inserted !== true) {
+          if (!(options.format === "dictation" && options.dictationPhase === "partial")) {
+            await copyWithOffscreen(text);
+          }
+          return false;
+        }
+      } else {
+        let injectionResults;
+        try {
+          injectionResults = await chromeApi.scripting.executeScript({
+            target: injectionTarget,
+            func: insertTextAtTrackedEditableFromBackground,
+            args: injectionArgs,
+          });
+        } catch (frameErr) {
+          if (targetFrameId === null) throw frameErr;
+          log("scanner frame insert fallback", frameErr instanceof Error ? frameErr.message : frameErr);
+          injectionResults = await chromeApi.scripting.executeScript({
+            target: { tabId: targetTabId },
+            func: insertTextAtTrackedEditableFromBackground,
+            args: injectionArgs,
+          });
+        }
+        injectionResult = injectionResults?.[0]?.result;
       }
-      const injectionResult = injectionResults?.[0]?.result;
       if (injectionResult?.dictationSessionId) {
         if (injectionResult.final) {
           liveDictationSourceLengths.delete(injectionResult.dictationSessionId);

@@ -23,6 +23,11 @@ import {
   NEW_TAB_SEARCH_PROVIDERS,
   parseSearchPrefix,
 } from "@/src/domain/search-intent";
+import {
+  SCANNER_TAB_INSERT_ACTION,
+  applyNewTabScannerText,
+  type NewTabScannerInsertOptions,
+} from "@/src/domain/newtab-scanner-insert";
 import "./closed-tabs-panel.css";
 
 interface ClosedTabsPanelProps {
@@ -163,6 +168,64 @@ export function ClosedTabsPanel({
     loadData();
   }, []);
 
+  useEffect(() => {
+    const announceTarget = () => {
+      if (document.visibilityState !== "visible") return;
+      chrome.runtime?.sendMessage?.({
+        action: "mobileCursorTargetChanged",
+        target: {
+          browser: "Chrome",
+          tabTitle: document.title || "New Tab",
+          url: window.location.href,
+          cursor: "New Tab search",
+          updatedAt: Date.now(),
+        },
+      }).catch(() => undefined);
+    };
+
+    const handleRuntimeMessage = (
+      message: unknown,
+      sender: { id?: string },
+      sendResponse: (response?: unknown) => void,
+    ) => {
+      if (sender.id && chrome.runtime?.id && sender.id !== chrome.runtime.id) return false;
+      if (!message || typeof message !== "object" || Array.isArray(message)) return false;
+      const record = message as {
+        action?: unknown;
+        text?: unknown;
+        options?: NewTabScannerInsertOptions;
+      };
+      if (record.action !== SCANNER_TAB_INSERT_ACTION || typeof record.text !== "string") {
+        return false;
+      }
+
+      const { nextValue, response } = applyNewTabScannerText(record.text, record.options);
+      setSearch(nextValue);
+      userPickedRef.current = false;
+      if (listRef.current) {
+        listRef.current.scrollTop = 0;
+      }
+      window.requestAnimationFrame(() => {
+        const input = inputRef.current;
+        if (!input) return;
+        input.focus();
+        input.setSelectionRange(nextValue.length, nextValue.length);
+      });
+      sendResponse(response);
+      return false;
+    };
+
+    announceTarget();
+    window.addEventListener("focus", announceTarget);
+    document.addEventListener("visibilitychange", announceTarget);
+    chrome.runtime?.onMessage?.addListener(handleRuntimeMessage);
+    return () => {
+      window.removeEventListener("focus", announceTarget);
+      document.removeEventListener("visibilitychange", announceTarget);
+      chrome.runtime?.onMessage?.removeListener(handleRuntimeMessage);
+    };
+  }, []);
+
   const loadData = async () => {
     try {
       const tabs = await TabManager.getClosedTabs();
@@ -289,6 +352,18 @@ export function ClosedTabsPanel({
               if (listRef.current) {
                 listRef.current.scrollTop = 0;
               }
+            }}
+            onFocus={() => {
+              chrome.runtime?.sendMessage?.({
+                action: "mobileCursorTargetChanged",
+                target: {
+                  browser: "Chrome",
+                  tabTitle: document.title || "New Tab",
+                  url: window.location.href,
+                  cursor: "New Tab search",
+                  updatedAt: Date.now(),
+                },
+              }).catch(() => undefined);
             }}
             onKeyDown={handleSearchInputKeyDown}
             className="closed-tabs-search-input"

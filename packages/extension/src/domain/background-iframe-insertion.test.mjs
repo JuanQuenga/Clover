@@ -6,6 +6,11 @@ import {
   insertTextAtTrackedEditableFromBackground,
 } from "../background/scanner-text-insertion.ts";
 import { createMobileCaptureTargetController } from "../background/mobile-capture-targets.ts";
+import {
+  SCANNER_TAB_INSERT_ACTION,
+  applyNewTabScannerText,
+  isNewTabScannerUrl,
+} from "./newtab-scanner-insert.ts";
 
 test("scanner text insertion targets the tracked iframe when the cursor is inside one", async () => {
   const executeCalls = [];
@@ -238,6 +243,89 @@ test("canceling live dictation removes provisional text at the tracked input cur
   assert.equal(input.value, "Before: ");
   assert.equal(canceled.inserted, true);
   assert.equal(globalThis.window.__voltLiveDictation, null);
+});
+
+test("scanner text insertion messages the active New Tab directly instead of using executeScript", async () => {
+  const tabMessages = [];
+  let executeCalled = false;
+  const inserter = createScannerTextInserter({
+    chromeApi: {
+      tabs: {
+        query: async () => [{ id: 99, url: "chrome://newtab/" }],
+        sendMessage: async (tabId, message) => {
+          tabMessages.push({ tabId, message });
+          return { inserted: true };
+        },
+      },
+      scripting: {
+        executeScript: async () => {
+          executeCalled = true;
+          throw new Error("Cannot access a chrome:// URL");
+        },
+      },
+    },
+    log: () => {},
+    getTrackedTarget: () => ({ tabId: 42, frameId: 7, url: "https://admin.shopify.com", cursor: "Title" }),
+    copyWithOffscreen: async () => {
+      throw new Error("clipboard fallback should not run");
+    },
+  });
+
+  const inserted = await inserter.insertScannerText("012345678905", { kind: "barcode" });
+
+  assert.equal(inserted, true);
+  assert.equal(executeCalled, false);
+  assert.equal(tabMessages.length, 1);
+  assert.equal(tabMessages[0].tabId, 99);
+  assert.equal(tabMessages[0].message.action, SCANNER_TAB_INSERT_ACTION);
+  assert.equal(tabMessages[0].message.text, "012345678905");
+});
+
+test("isNewTabScannerUrl matches chrome://newtab and extension newtab.html only", () => {
+  assert.equal(isNewTabScannerUrl("chrome://newtab/"), true);
+  assert.equal(isNewTabScannerUrl("chrome-extension://abcdefghijklmnopabcdefghijklmnop/newtab.html"), true);
+  assert.equal(isNewTabScannerUrl("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html"), false);
+  assert.equal(isNewTabScannerUrl("https://admin.shopify.com/"), false);
+});
+
+test("applyNewTabScannerText replaces input text for scans and supports live dictation phases", () => {
+  assert.deepEqual(applyNewTabScannerText("  TUF-RTX4090-024G-GAMING\n"), {
+    nextValue: "TUF-RTX4090-024G-GAMING",
+    response: { inserted: true },
+  });
+  assert.deepEqual(
+    applyNewTabScannerText(" rtx 4090", {
+      format: "dictation",
+      dictationSessionId: "d1",
+      dictationPhase: "partial",
+    }),
+    {
+      nextValue: "rtx 4090",
+      response: { inserted: true, dictationSessionId: "d1", final: false, sourceLength: 9 },
+    },
+  );
+  assert.deepEqual(
+    applyNewTabScannerText("rtx 4090 ", {
+      format: "dictation",
+      dictationSessionId: "d1",
+      dictationPhase: "final",
+    }),
+    {
+      nextValue: "rtx 4090",
+      response: { inserted: true, dictationSessionId: "d1", final: true, sourceLength: 9 },
+    },
+  );
+  assert.deepEqual(
+    applyNewTabScannerText("", {
+      format: "dictation",
+      dictationSessionId: "d1",
+      dictationPhase: "cancel",
+    }),
+    {
+      nextValue: "",
+      response: { inserted: true, dictationSessionId: "d1", final: true, sourceLength: 0 },
+    },
+  );
 });
 
 function installFakeDom({ tagName, value = "", isContentEditable = false, events }) {
