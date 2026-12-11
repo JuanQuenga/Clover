@@ -157,6 +157,118 @@ for (const file of trackedFiles.filter((file) => file.endsWith("package.json")))
 }
 reportFailures("package scripts or dependencies that use Expo/EAS", packageExpoViolations);
 
+const nestedLockfiles = workingTreeFiles.filter(
+  (file) => file !== "pnpm-lock.yaml" && file.endsWith("/pnpm-lock.yaml"),
+);
+reportFailures("nested pnpm-lock.yaml files outside repo root", nestedLockfiles);
+
+const workspaceYamlViolations = [];
+if (existsSync("pnpm-workspace.yaml")) {
+  const workspaceYaml = readFileSync("pnpm-workspace.yaml", "utf8");
+  let inAllowBuilds = false;
+  for (const rawLine of workspaceYaml.split("\n")) {
+    if (/^allowBuilds:\s*$/.test(rawLine)) {
+      inAllowBuilds = true;
+      continue;
+    }
+    if (inAllowBuilds) {
+      if (/^\S/.test(rawLine)) {
+        inAllowBuilds = false;
+        continue;
+      }
+      const match = /^\s+[^:#\s]+:\s*(.+?)\s*$/.exec(rawLine);
+      if (match && match[1] !== "true" && match[1] !== "false") {
+        workspaceYamlViolations.push(`pnpm-workspace.yaml: ${rawLine.trim()}`);
+      }
+    }
+  }
+}
+reportFailures("non-boolean allowBuilds entries in pnpm-workspace.yaml", workspaceYamlViolations);
+
+const apiDtsPath = "convex/_generated/api.d.ts";
+const missingApiModules = [];
+if (existsSync(apiDtsPath)) {
+  const apiDts = readFileSync(apiDtsPath, "utf8");
+  const excludedConvexFiles = new Set([
+    "convex/schema.ts",
+    "convex/auth.config.ts",
+    "convex/import-meta.d.ts",
+  ]);
+  for (const file of sourceFiles) {
+    if (!file.startsWith("convex/") || !file.endsWith(".ts")) continue;
+    if (file.startsWith("convex/_generated/")) continue;
+    if (file.endsWith(".test.ts") || file.endsWith(".testSupport.ts")) continue;
+    if (excludedConvexFiles.has(file)) continue;
+    const modulePath = file.slice("convex/".length, -".ts".length);
+    if (!apiDts.includes(`"../${modulePath}.js"`)) {
+      missingApiModules.push(file);
+    }
+  }
+}
+reportFailures("Convex modules missing from convex/_generated/api.d.ts", missingApiModules);
+
+const convexFilterViolations = [];
+const convexQueryDateNowAllowlist = new Set([
+  // Ratcheted allowlist: never add new files here. Calling Date.now() inside a
+  // reactive Convex query busts query caching on every ~50s Clerk token refresh.
+  "convex/cloudWorkspace/batches.ts",
+  "convex/cloudWorkspace/deliveries.ts",
+  "convex/cloudWorkspace/devices.ts",
+  "convex/cloudWorkspace/dictation.ts",
+  "convex/cloudWorkspace/identity.ts",
+  "convex/cloudWorkspace/photos.ts",
+]);
+const convexQueryDateNowViolations = [];
+for (const file of sourceFiles) {
+  if (!file.startsWith("convex/") || !file.endsWith(".ts")) continue;
+  if (file.startsWith("convex/_generated/") || file.endsWith(".test.ts") || file.endsWith(".testSupport.ts")) continue;
+  const content = readFileSync(file, "utf8");
+  if (/\.filter\s*\(\s*\(?\s*\w+\s*\)?\s*=>\s*[\s\S]{0,80}?\b\w+\.(?:eq|neq|lt|lte|gt|gte|and|or|not)\s*\(/.test(content)) {
+    convexFilterViolations.push(file);
+  }
+  if (!convexQueryDateNowAllowlist.has(file)) {
+    const queryBlocks = [...content.matchAll(/(?:internalQuery|query)\(\{[\s\S]*?\n\}\);/g)];
+    for (const block of queryBlocks) {
+      if (/\bDate\.now\s*\(/.test(block[0])) {
+        convexQueryDateNowViolations.push(file);
+        break;
+      }
+    }
+  }
+}
+reportFailures("unindexed Convex .filter() calls after .withIndex()", convexFilterViolations);
+reportFailures("Date.now() inside Convex query handlers (breaks query caching)", convexQueryDateNowViolations);
+
+const tsNocheckAllowlist = new Set([
+  "packages/extension/entrypoints/context-menu.tsx",
+  "packages/extension/entrypoints/shopify-buttons.ts",
+  "packages/extension/entrypoints/upc-highlighter.ts",
+]);
+const tsNocheckViolations = [];
+const chromeAnyViolations = [];
+const breadcrumbCommentViolations = [];
+const webChromeLinkViolations = [];
+for (const file of sourceFiles) {
+  if (file.includes("_generated/") || file.endsWith("routeTree.gen.ts")) continue;
+  const content = readFileSync(file, "utf8");
+  if (/^\s*\/\/\s*@ts-nocheck\b/m.test(content) && !tsNocheckAllowlist.has(file)) {
+    tsNocheckViolations.push(file);
+  }
+  if (/declare\s+const\s+chrome\s*:\s*any\b/.test(content)) {
+    chromeAnyViolations.push(file);
+  }
+  if (file.startsWith("packages/extension/src/") && /Source-contract breadcrumbs/.test(content)) {
+    breadcrumbCommentViolations.push(file);
+  }
+  if (file.startsWith("apps/web/src/") && /href=["']chrome:\/\//.test(content)) {
+    webChromeLinkViolations.push(file);
+  }
+}
+reportFailures("new // @ts-nocheck files outside legacy allowlist", tsNocheckViolations);
+reportFailures("declare const chrome: any overrides", chromeAnyViolations);
+reportFailures("obsolete source-contract breadcrumb comments", breadcrumbCommentViolations);
+reportFailures("non-navigable chrome:// href links in web routes", webChromeLinkViolations);
+
 if (failed) {
   process.exitCode = 1;
 }

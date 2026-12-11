@@ -230,76 +230,29 @@ export function mergeSettings(stored?: Partial<CmdkSettings>): CmdkSettings {
 }
 
 export function structuredCloneSettings(settings: CmdkSettings): CmdkSettings {
-  return {
-    ...settings,
-    enabledSources: { ...settings.enabledSources },
-    sourceOrder: [...settings.sourceOrder],
-    enabledSearchProviders: { ...settings.enabledSearchProviders },
-    customSearchProviders: [...settings.customSearchProviders],
-    bookmarkFolderIds: [...(settings.bookmarkFolderIds || [])],
-    shopifyButtons: { ...(settings.shopifyButtons || {}) },
-    newTabOverride: { ...(settings.newTabOverride || {}) },
-    soldListingWarning: { ...(settings.soldListingWarning || {}) },
-    upcHighlighter: { ...(settings.upcHighlighter || {}) },
-    csvLinks: { ...(settings.csvLinks || {}) },
-    contextMenu: {
-      ...(settings.contextMenu || {}),
-      selectionPopupActions: normalizeSelectionActions(settings.contextMenu?.selectionPopupActions, DEFAULT_POPUP_ACTIONS),
-      contextMenuSelectionActions: normalizeSelectionActions(settings.contextMenu?.contextMenuSelectionActions, DEFAULT_CONTEXT_ACTIONS, CONTEXT_MENU_ACTION_LIMIT),
-    },
-    mobilePhotoDownloads: { ...(settings.mobilePhotoDownloads || {}) },
-    topOffers: {
-      ...(settings.topOffers || {}),
-      customRates: settings.topOffers?.customRates
-        ? {
-            standard: {
-              ...settings.topOffers.customRates.standard,
-              rules: [...settings.topOffers.customRates.standard.rules],
-            },
-            premium: {
-              ...settings.topOffers.customRates.premium,
-              rules: [...settings.topOffers.customRates.premium.rules],
-            },
-            checkout: settings.topOffers.customRates.checkout
-              ? { ...settings.topOffers.customRates.checkout }
-              : undefined,
-            newCustomer: settings.topOffers.customRates.newCustomer
-              ? {
-                  ...settings.topOffers.customRates.newCustomer,
-                  rules: [...settings.topOffers.customRates.newCustomer.rules],
-                }
-              : undefined,
-          }
-        : undefined,
-      startingRates: settings.topOffers?.startingRates
-        ? {
-            ...settings.topOffers.startingRates,
-            standard: settings.topOffers.startingRates.standard
-              ? cloneRateTable(settings.topOffers.startingRates.standard)
-              : undefined,
-            premium: settings.topOffers.startingRates.premium
-              ? cloneRateTable(settings.topOffers.startingRates.premium)
-              : undefined,
-            checkout: settings.topOffers.startingRates.checkout
-              ? cloneRateTable(settings.topOffers.startingRates.checkout)
-              : undefined,
-            newCustomer: settings.topOffers.startingRates.newCustomer
-              ? cloneRateTable(settings.topOffers.startingRates.newCustomer)
-              : undefined,
-          }
-        : undefined,
-      customOffers: (settings.topOffers?.customOffers || []).map((offer) => ({
-        ...offer,
-        enabled: offer.enabled ?? true,
-        rules: [...offer.rules],
-        startingRules: offer.startingRules
-          ? [...offer.startingRules]
-          : undefined,
-      })),
-      enabledOfferTypes: {
-        ...DEFAULT_ENABLED_OFFER_TYPES,
-        ...(settings.topOffers?.enabledOfferTypes || {}),
-      },
+  const cloned = structuredClone(settings);
+  cloned.bookmarkFolderIds = cloned.bookmarkFolderIds ?? [];
+  cloned.shopifyButtons = cloned.shopifyButtons ?? {};
+  cloned.newTabOverride = cloned.newTabOverride ?? {};
+  cloned.soldListingWarning = cloned.soldListingWarning ?? {};
+  cloned.upcHighlighter = cloned.upcHighlighter ?? {};
+  cloned.csvLinks = cloned.csvLinks ?? {};
+  cloned.contextMenu = {
+    ...(cloned.contextMenu ?? {}),
+    selectionPopupActions: normalizeSelectionActions(cloned.contextMenu?.selectionPopupActions, DEFAULT_POPUP_ACTIONS),
+    contextMenuSelectionActions: normalizeSelectionActions(cloned.contextMenu?.contextMenuSelectionActions, DEFAULT_CONTEXT_ACTIONS, CONTEXT_MENU_ACTION_LIMIT),
+  };
+  cloned.mobilePhotoDownloads = cloned.mobilePhotoDownloads ?? {};
+  cloned.topOffers = {
+    ...(cloned.topOffers ?? {}),
+    customOffers: (cloned.topOffers?.customOffers ?? []).map((offer) => ({
+      ...offer,
+      enabled: offer.enabled ?? true,
+    })),
+    enabledOfferTypes: {
+      ...DEFAULT_ENABLED_OFFER_TYPES,
+      ...(cloned.topOffers?.enabledOfferTypes ?? {}),
     },
   };
+  return cloned;
 }

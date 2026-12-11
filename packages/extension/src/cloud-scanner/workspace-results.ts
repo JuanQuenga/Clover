@@ -171,11 +171,49 @@ export function mergeWorkspaceReplica(
       });
     }
   }
+  const isStaleSnapshot =
+    current?.snapshotRevision !== undefined
+    && page.snapshotRevision !== undefined
+    && page.snapshotRevision < current.snapshotRevision;
+  if (page.authoritative && !isStaleSnapshot) {
+    // Reconcile items that disappeared from the server completely (e.g., after
+    // collectPurgedTombstones deletes tombstones older than the 7-day grace window
+    // while this browser was offline). Do NOT record inferred tombstones here:
+    // explicit server tombstones arrive with deliveryState="deleted", whereas
+    // inferred pruning only removes absent items so newer snapshots are never
+    // permanently shadowed.
+    const incomingBatchIds = new Set(page.batches.map((batch) => batch.id));
+    const incomingLiveResultIds = new Set<string>();
+    for (const batch of page.batches) {
+      if (batch.deliveryState === "deleted") continue;
+      for (const result of batch.results) {
+        if (result.deliveryState !== "deleted") incomingLiveResultIds.add(result.id);
+      }
+    }
+    for (const [batchId, existingBatch] of byId.entries()) {
+      if (!incomingBatchIds.has(batchId)) {
+        byId.delete(batchId);
+        continue;
+      }
+      const remaining = existingBatch.results.filter((result) => incomingLiveResultIds.has(result.id));
+      if (remaining.length !== existingBatch.results.length) {
+        byId.set(batchId, { ...existingBatch, results: remaining });
+      }
+    }
+  }
+  const nextSnapshotRevision =
+    current?.snapshotRevision !== undefined && page.snapshotRevision !== undefined
+      ? Math.max(current.snapshotRevision, page.snapshotRevision)
+      : (page.snapshotRevision ?? current?.snapshotRevision);
   return {
     workspaceId: page.workspaceId,
     batches: [...byId.values()]
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt)),
-    cursor: page.cursor ?? current?.cursor,
+    cursor: isStaleSnapshot ? current?.cursor : (page.cursor ?? current?.cursor),
+    snapshotRevision: nextSnapshotRevision,
+    authoritative: isStaleSnapshot
+      ? current?.authoritative
+      : (page.authoritative ?? current?.authoritative),
     tombstones,
   };
 }

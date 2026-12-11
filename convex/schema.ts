@@ -253,7 +253,9 @@ export default defineSchema({
     .index("by_workspaceId_and_deliveryId", ["workspaceId", "deliveryId"])
     .index("by_targetDeviceId_and_state", ["targetDeviceId", "state"])
     .index("by_workspaceId_and_resultId", ["workspaceId", "resultId"])
-    .index("by_state", ["state"]),
+    .index("by_state", ["state"])
+    .index("by_state_and_expiresAt", ["state", "expiresAt"])
+    .index("by_updatedAt", ["updatedAt"]),
 
   users: defineTable({
     clerkUserId: v.string(),
@@ -505,7 +507,8 @@ export default defineSchema({
   })
     .index("by_flagId", ["flagId"])
     .index("by_sourceDeviceId_and_createdAt", ["sourceDeviceId", "createdAt"])
-    .index("by_createdAt", ["createdAt"]),
+    .index("by_createdAt", ["createdAt"])
+    .index("by_status_and_createdAt", ["status", "createdAt"]),
 
   // A signed-out iPhone asks signed-in Chrome for a one-time sign-in QR.
   // Secrets are stored only as SHA-256 hashes.

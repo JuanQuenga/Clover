@@ -4,7 +4,6 @@ import {
   randomOpaqueSecret,
   sha256Hex,
   ENROLLMENT_TTL_MS,
-  requireOrCreateAuthenticatedWorkspaceForDeviceBootstrap,
   requireOrCreateWorkspaceForClerkUser,
   credentialArgs,
   requireDevicePrincipal,
@@ -96,7 +95,7 @@ export const bootstrapMobileDeviceHandler = async (ctx: MutationCtx, args: Objec
     if (!args.installationId.trim() || !args.label.trim()) {
       throw new ConvexError("Installation id and label are required");
     }
-    const workspace = await requireOrCreateAuthenticatedWorkspaceForDeviceBootstrap(ctx);
+    const workspace = await requireOrCreateAuthenticatedWorkspace(ctx);
     const now = Date.now();
     const existingDeviceId = args.existingDeviceId;
     if (existingDeviceId) {

@@ -89,7 +89,14 @@ export function normalizeWorkspaceSnapshot(value: unknown): WorkspaceResultPage 
   const batches = record.batches
     .map((batch) => normalizeBatch(batch, workspaceId))
     .filter((batch): batch is CloudScannerBatch => batch !== null);
+  const seq = record.seq;
   const revision = record.revision;
+  const snapshotRevision =
+    typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0
+      ? seq
+      : typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0
+        ? revision
+        : undefined;
   return {
     workspaceId,
     batches,
@@ -97,5 +104,7 @@ export function normalizeWorkspaceSnapshot(value: unknown): WorkspaceResultPage 
       (typeof revision === "number" && Number.isFinite(revision)) || typeof revision === "string"
         ? String(revision)
         : undefined,
+    snapshotRevision,
+    authoritative: record.authoritative !== false,
   };
 }

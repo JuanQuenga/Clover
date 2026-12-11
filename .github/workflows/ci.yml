@@ -70,17 +70,17 @@ jobs:
       - name: Run tests
         run: pnpm test
 
-      - name: Typecheck workspaces and backend
-        run: pnpm typecheck
-
-      - name: Check repository health
-        run: pnpm check:repo-health
+      - name: Lint and typecheck
+        run: pnpm lint
 
       - name: Build extension
         run: pnpm build:extension
 
-      - name: Build web app
-        run: pnpm build:web
+      - name: Build web app (SSR and static)
+        run: pnpm build:web && pnpm build:web:static
+
+      - name: Build kiosk app
+        run: pnpm build:kiosk
 
   mobile:
     name: Native apps and Swift helper tests

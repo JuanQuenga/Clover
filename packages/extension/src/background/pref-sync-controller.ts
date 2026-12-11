@@ -209,8 +209,9 @@ export function createPrefSyncController({ chromeApi, sendOffscreenMessage, exte
       if (!meta && localJson !== "null") await backUp(setting, localJson);
       return adopt(setting, remote, localJson, account);
     }
-    // Nothing saved yet for this account or store: this computer's setup becomes the synced one.
-    if (!meta && localJson !== "null") return push(setting, localJson, now(), true, pushAccount);
+    // Nothing saved on the server (first sync, or the remote row was deleted):
+    // push this computer's setup so it becomes the synced one.
+    if (localJson !== "null") return push(setting, localJson, now(), true, pushAccount);
   }
 
   async function localChange(setting: SyncedSetting) {

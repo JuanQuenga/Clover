@@ -512,4 +512,43 @@ describe("Shopify hidden products", () => {
     await t.run(ctx => ctx.db.patch(connectionId, { shop }));
     expect(await alice.query(listHidden, {})).toEqual([{ id: "gid://shopify/Product/1", title: "Phone" }]);
   });
+
+  test("productDetails action validates variant inventoryQuantity in its Convex return contract", async () => {
+    const t = convexTest(schema, modules);
+    const alice = t.withIdentity({ subject: "alice", tokenIdentifier: owner });
+    await connectStore(t, owner, shop);
+    const detailsRef = makeFunctionReference<
+      "action",
+      { productIds: string[]; shop?: string },
+      { shop: string; products: Array<{ id: string; variants: Array<{ id: string; inventoryQuantity: number | null }> }> }
+    >("shopifyAudit:productDetails");
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({
+      data: {
+        nodes: [{
+          id: "gid://shopify/Product/42",
+          legacyResourceId: "42",
+          title: "Switch OLED",
+          status: "ACTIVE",
+          totalInventory: 3,
+          tags: [],
+          vendor: "Nintendo",
+          productType: "Console",
+          descriptionHtml: "<p>Clean</p>",
+          media: { nodes: [] },
+          priceRangeV2: {
+            minVariantPrice: { amount: "249.99", currencyCode: "USD" },
+            maxVariantPrice: { amount: "249.99", currencyCode: "USD" },
+          },
+          conditionMetafield: null,
+          variants: {
+            nodes: [{ id: "gid://shopify/ProductVariant/99", title: "Default", sku: "SW-C1R1", price: "249.99", inventoryQuantity: 3 }],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        }],
+      },
+    }), { headers: { "Content-Type": "application/json" } })));
+    const result = await alice.action(detailsRef, { productIds: ["gid://shopify/Product/42"] });
+    expect(result.shop).toBe(shop);
+    expect(result.products[0]?.variants[0]).toMatchObject({ id: "gid://shopify/ProductVariant/99", inventoryQuantity: 3 });
+  });
 });

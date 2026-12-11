@@ -101,7 +101,13 @@ export const productDetails = action({
       id: v.string(), title: v.string(), status: v.string(), totalInventory: v.number(), url: v.string(), images: v.array(v.string()),
       currencyCode: v.union(v.string(), v.null()), minPrice: v.union(v.string(), v.null()), maxPrice: v.union(v.string(), v.null()),
       condition: v.union(v.string(), v.null()), vendor: v.union(v.string(), v.null()), productType: v.union(v.string(), v.null()), descriptionHtml: v.string(),
-      variants: v.array(v.object({ id: v.string(), title: v.string(), sku: v.union(v.string(), v.null()), price: v.union(v.string(), v.null()) })),
+      variants: v.array(v.object({
+        id: v.string(),
+        title: v.string(),
+        sku: v.union(v.string(), v.null()),
+        price: v.union(v.string(), v.null()),
+        inventoryQuantity: v.union(v.number(), v.null()),
+      })),
     })),
   }),
   handler: async (ctx, args): Promise<{ shop: string; products: ProductDetails[] }> => {

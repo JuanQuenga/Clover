@@ -32,20 +32,6 @@ import {
   useSidepanelUserId,
 } from "../access/ExtensionAccess";
 
-/*
- * Source-contract breadcrumbs for scanner domain tests. Implementations live in:
- * - mobile-scanner-page-bridge.ts: document.designMode?.toLowerCase() === "on", __voltLastEditableRange
- * - useMobileScannerPhotoActions.ts: async function photoToClipboardPngBlob(photo: MobilePhoto),
- *   if (photo.blob) return dataUrlToPngBlob(await blobToDataUrl(photo.blob)),
- *   new ClipboardItem({ "image/png": blob }), [Volt Mobile Scanner] Photo clipboard copy failed
- *   const sourcePhotos = selectedPhotoIds.has(photo.id) ? selectedPhotos : [photo],
- *   event.dataTransfer.items.add(file),
- *   event.dataTransfer.setData(PHOTO_DROP_MIME, JSON.stringify(bridgePayload)),
- *   event.dataTransfer.setData("text/uri-list",
- *   event.dataTransfer.setData("text/html"
- * - mobile-scanner-cards.tsx: onToggleSelection={(shiftKey) => onToggleSelection(entry.id, shiftKey)}
- */
-
 interface MobileScannerProps {
   onClose?: () => void;
 }

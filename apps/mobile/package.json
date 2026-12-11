@@ -4,7 +4,7 @@
   "type": "module",
   "version": "0.1.2",
   "scripts": {
-    "build": "pnpm run build:ios",
+    "build": "node scripts/build.mjs",
     "build:ios": "xcodebuild -workspace ios/Volt.xcworkspace -scheme Volt -configuration Debug -destination 'generic/platform=iOS Simulator' build",
     "build:ios:appclip": "xcodebuild -workspace ios/Volt.xcworkspace -scheme VoltClip -configuration Debug -destination 'generic/platform=iOS Simulator' build",
     "build:ios:release": "xcodebuild -workspace ios/Volt.xcworkspace -scheme Volt -configuration Release -destination 'generic/platform=iOS' build",

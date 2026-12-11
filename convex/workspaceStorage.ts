@@ -439,9 +439,14 @@ export const completePurge = internalMutation({
  * stored object, and released the storage counters.
  */
 export const collectPurgedTombstones = internalMutation({
-  args: {},
+  args: {
+    pendingSessions: v.optional(v.array(v.object({
+      workspaceId: v.id("workspaces"),
+      batchId: v.string(),
+    }))),
+  },
   returns: v.object({ results: v.number(), batches: v.number() }),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     if (!workspaceLifecycleEnabled()) return { results: 0, batches: 0 };
     const cutoff = Date.now() - TOMBSTONE_GRACE_MS;
     const tombstones = await ctx.db
@@ -451,6 +456,9 @@ export const collectPurgedTombstones = internalMutation({
       )
       .take(TOMBSTONE_BATCH);
     const sessions = new Map<string, { workspaceId: Id<"workspaces">; batchId: string }>();
+    for (const pending of args.pendingSessions ?? []) {
+      sessions.set(`${pending.workspaceId}|${pending.batchId}`, pending);
+    }
     for (const tombstone of tombstones) {
       await ctx.db.delete(tombstone._id);
       sessions.set(`${tombstone.workspaceId}|${tombstone.batchId}`, {
@@ -459,6 +467,8 @@ export const collectPurgedTombstones = internalMutation({
       });
     }
     let batches = 0;
+    let hasMoreWork = tombstones.length === TOMBSTONE_BATCH;
+    const remainingSessions: Array<{ workspaceId: Id<"workspaces">; batchId: string }> = [];
     for (const { workspaceId, batchId } of sessions.values()) {
       const remaining = await ctx.db
         .query("scanResults")
@@ -475,25 +485,50 @@ export const collectPurgedTombstones = internalMutation({
         .unique();
       // A session touched inside the grace period may still be receiving captures.
       if (!batch || batch.updatedAt > cutoff) continue;
-      const deliveries = await ctx.db
+      let deletedDeliveries = 0;
+      while (true) {
+        const deliveries = await ctx.db
+          .query("resultDeliveries")
+          .withIndex("by_workspaceId_and_batchId", (q) =>
+            q.eq("workspaceId", workspaceId).eq("batchId", batchId),
+          )
+          .take(100);
+        for (const delivery of deliveries) await ctx.db.delete(delivery._id);
+        deletedDeliveries += deliveries.length;
+        if (deliveries.length < 100) break;
+        if (deletedDeliveries >= 500) {
+          hasMoreWork = true;
+          break;
+        }
+      }
+      const leftoverDelivery = await ctx.db
         .query("resultDeliveries")
         .withIndex("by_workspaceId_and_batchId", (q) =>
           q.eq("workspaceId", workspaceId).eq("batchId", batchId),
         )
-        .take(100);
-      for (const delivery of deliveries) await ctx.db.delete(delivery._id);
+        .first();
+      if (leftoverDelivery) {
+        hasMoreWork = true;
+        remainingSessions.push({ workspaceId, batchId });
+        continue;
+      }
       await ctx.db.delete(batch._id);
       batches++;
     }
     // Every processed tombstone leaves the range, so a backlog drains and stops.
-    if (tombstones.length === TOMBSTONE_BATCH)
-      await ctx.scheduler.runAfter(0, collectPurgedTombstonesRef, {});
+    if (hasMoreWork) {
+      await ctx.scheduler.runAfter(
+        0,
+        collectPurgedTombstonesRef,
+        remainingSessions.length > 0 ? { pendingSessions: remainingSessions } : {},
+      );
+    }
     return { results: tombstones.length, batches };
   },
 });
 const collectPurgedTombstonesRef = makeFunctionReference<
   "mutation",
-  Record<string, never>,
+  { pendingSessions?: Array<{ workspaceId: Id<"workspaces">; batchId: string }> },
   { results: number; batches: number }
 >("workspaceStorage:collectPurgedTombstones");
 
