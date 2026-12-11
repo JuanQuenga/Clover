@@ -46,7 +46,6 @@ describe("backend compatibility contracts", () => {
       "deleteWorkspaceResultsForDevice:mutation",
       "ensureWorkspace:mutation",
       "exchangeEnrollment:mutation",
-      "expireDictationDraft:internalMutation",
       "finalizeBatchUploads:action",
       "finalizeGuestBatchUploads:action",
       "guestPhotoManifestForFinalize:internalQuery",

@@ -193,7 +193,8 @@ export default defineSchema({
   })
     .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
     .index("by_workspaceId_targetDeviceId_targetRegistration_expires", ["workspaceId", "targetDeviceId", "targetRegistrationId", "expiresAt"])
-    .index("by_targetDeviceId_and_expiresAt", ["targetDeviceId", "expiresAt"]),
+    .index("by_targetDeviceId_and_expiresAt", ["targetDeviceId", "expiresAt"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   resultBatches: defineTable({
     workspaceId: v.id("workspaces"),

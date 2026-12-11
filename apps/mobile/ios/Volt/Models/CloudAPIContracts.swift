@@ -67,7 +67,7 @@ struct PutCloudBatchResponse: Codable, Sendable {
     let idempotent: Bool
     let status: String
     let syncSeq: Int?
-    let cursorDeliveryId: String?
+    let cursorDelivery: QueueCursorDeliveryResponse?
 }
 
 struct CreatePhotoUploadURLRequest: Codable, Sendable {

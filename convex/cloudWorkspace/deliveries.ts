@@ -189,7 +189,6 @@ export async function queueCursorDeliveryForPrincipal(
         || existing.kind !== args.kind
         || existing.text !== args.text
         || existing.format !== args.format
-        || existing.clientCreatedAt !== args.clientCreatedAt
       ) {
         throw new ConvexError("Delivery id conflicts with an existing delivery");
       }

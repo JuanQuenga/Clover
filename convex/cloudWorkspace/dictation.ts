@@ -1,28 +1,19 @@
-import { makeFunctionReference } from "convex/server";
 import { credentialArgs, requireDevicePrincipal, type Principal, requireAuthenticatedWorkspace } from "./identity";
 import { v, ConvexError, type ObjectType } from "convex/values";
-import type { Id } from "../_generated/dataModel";
 import { type MutationCtx, type QueryCtx } from "../_generated/server";
 
 export const DICTATION_DRAFT_TTL_MS = 5 * 60 * 1000;
 
-const expireDictationDraftRef = makeFunctionReference<
-  "mutation",
-  { draftDocId: Id<"dictationDrafts"> },
-  boolean
->("cloudWorkspace:expireDictationDraft");
-
-export const expireDictationDraftArgs = { draftDocId: v.id("dictationDrafts") };
-export const expireDictationDraftReturns = v.boolean();
-export const expireDictationDraftHandler = async (
-  ctx: MutationCtx,
-  args: ObjectType<typeof expireDictationDraftArgs>,
-) => {
-  const row = await ctx.db.get(args.draftDocId);
-  if (!row || row.expiresAt > Date.now()) return false;
-  await ctx.db.delete(row._id);
-  return true;
-};
+export async function sweepExpiredDictationDrafts(ctx: MutationCtx, now: number): Promise<boolean> {
+  const expired = await ctx.db
+    .query("dictationDrafts")
+    .withIndex("by_expiresAt", (q) => q.lte("expiresAt", now))
+    .take(200);
+  for (const draft of expired) {
+    await ctx.db.delete(draft._id);
+  }
+  return expired.length === 200;
+}
 
 export const updateDictationDraftArgs = {
     ...credentialArgs,
@@ -79,24 +70,19 @@ async function upsertDictationDraft(
     updatedAt: now,
     expiresAt: now + DICTATION_DRAFT_TTL_MS,
   };
-  let draftDocId: Id<"dictationDrafts">;
   if (existing) {
     if (existing.sourceDeviceId !== principal.sourceDeviceId) {
       throw new ConvexError("Dictation draft id conflicts with another source");
     }
     await ctx.db.patch(existing._id, value);
-    draftDocId = existing._id;
   } else {
-    draftDocId = await ctx.db.insert("dictationDrafts", {
+    await ctx.db.insert("dictationDrafts", {
       workspaceId: principal.workspace._id,
       draftId: args.draftId,
       sourceDeviceId: principal.sourceDeviceId,
       ...value,
     });
   }
-  // Schedule exact expiry so liveDictationDraftsForComputer never calls Date.now()
-  // and expired drafts never linger past DICTATION_DRAFT_TTL_MS.
-  await ctx.scheduler.runAt(value.expiresAt, expireDictationDraftRef, { draftDocId });
   return { draftId: args.draftId, updatedAt: now };
 }
 

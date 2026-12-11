@@ -127,8 +127,8 @@ test("head+delta skips pulls on unchanged seq refreshes and fetches only changed
           revision: 1000,
           unchanged: false,
           resetRequired: false,
-          batches: [{ ...batch("b1"), syncSeq: 10 }],
-          results: [{ ...result("r1"), sourceDeviceId: "phone", syncSeq: 10 }],
+          batches: args.stream === "batches" ? [{ ...batch("b1"), syncSeq: 10 }] : [],
+          results: args.stream === "results" ? [{ ...result("r1"), sourceDeviceId: "phone", syncSeq: 10 }] : [],
           batchesCursor: null,
           resultsCursor: null,
           isDone: true,
@@ -141,8 +141,8 @@ test("head+delta skips pulls on unchanged seq refreshes and fetches only changed
         revision: 2000,
         unchanged: false,
         resetRequired: false,
-        batches: [{ ...batch("b2"), syncSeq: 11 }],
-        results: [{ ...result("r2"), batchId: "b2", sourceDeviceId: "phone", syncSeq: 11 }],
+        batches: args.stream === "batches" ? [{ ...batch("b2"), syncSeq: 11 }] : [],
+        results: args.stream === "results" ? [{ ...result("r2"), batchId: "b2", sourceDeviceId: "phone", syncSeq: 11 }] : [],
         batchesCursor: null,
         resultsCursor: null,
         isDone: true,
@@ -152,25 +152,51 @@ test("head+delta skips pulls on unchanged seq refreshes and fetches only changed
     onError: (err) => errors.push(err),
   });
 
-  // Initial head triggers 1 full pull.
+  // Initial head triggers 1 single-stream batches call + 1 single-stream results call (never 2 paginates in 1 query).
   onHead({ workspaceId: "alice", seq: 10, minAvailableSeq: 0, revision: 1000 });
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(fetchCalls.length, 1);
-  assert.equal(fetchCalls[0].sinceSeq, null);
+  assert.equal(fetchCalls.length, 2);
+  assert.deepEqual(fetchCalls.map((c) => c.stream).sort(), ["batches", "results"]);
+  assert.ok(fetchCalls.every((c) => c.sinceSeq === null));
   assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0].seq, 10);
+  assert.equal(snapshots[0].authoritative, true);
 
   // Repeated Clerk ~50s JWT refreshes with unchanged seq trigger ZERO delta fetches!
   onHead({ workspaceId: "alice", seq: 10, minAvailableSeq: 0, revision: 1000 });
   onHead({ workspaceId: "alice", seq: 10, minAvailableSeq: 0, revision: 1000 });
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls.length, 2);
 
-  // New scan bumps seq 10 -> 11: triggers ONE delta pull with sinceSeq=10!
+  // New scan bumps seq 10 -> 11: triggers one single-stream delta pair with sinceSeq=10!
   onHead({ workspaceId: "alice", seq: 11, minAvailableSeq: 0, revision: 2000 });
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(fetchCalls.length, 2);
-  assert.equal(fetchCalls[1].sinceSeq, 10);
+  assert.equal(fetchCalls.length, 4);
+  assert.ok(fetchCalls.slice(2).every((c) => c.sinceSeq === 10));
   assert.equal(snapshots.at(-1).batches.length, 2);
+  assert.equal(snapshots.at(-1).seq, 11);
   assert.deepEqual(errors, []);
+  stop();
+});
+
+test("head+delta uses conservative first-page watermark and backs off on errors instead of spinning", async () => {
+  let onHead;
+  const errors = [];
+  let errorCalls = 0;
+  const stop = subscribeWorkspaceHeadDelta({
+    subscribeHead: (onValue) => { onHead = onValue; return () => {}; },
+    fetchDelta: async () => {
+      errorCalls += 1;
+      throw new Error("transient_backend_error");
+    },
+    onSnapshot: () => {},
+    onError: (err) => errors.push(err),
+  });
+
+  onHead({ workspaceId: "alice", seq: 1, minAvailableSeq: 0, revision: 100 });
+  await new Promise((r) => setTimeout(r, 30));
+  // One failed drain schedules backoff (>=500ms) instead of spinning in a tight loop.
+  assert.equal(errors.length, 1);
+  assert.ok(errorCalls <= 2, `expected backoff without spin, got ${errorCalls} calls`);
   stop();
 });

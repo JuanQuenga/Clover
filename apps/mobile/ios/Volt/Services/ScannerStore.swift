@@ -116,7 +116,7 @@ final class ScannerStore {
 
     func refreshMergedResults() {
         guard !ScreenshotScenario.isEnabled else { return }
-        let existingById = Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0) })
+        let existingById = Dictionary(results.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let merged = cloudWorkspace.syncedResults.map { item -> ScanResult in
             guard let existing = existingById[item.id] else { return item }
             var next = item

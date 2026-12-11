@@ -15,6 +15,7 @@ import {
 import { type Id, type Doc } from "../_generated/dataModel";
 import { type MutationCtx, type QueryCtx } from "../_generated/server";
 import { makeFunctionReference } from "convex/server";
+import { sweepExpiredDictationDrafts } from "./dictation";
 import { purgeReboundDictationDraftsBatch } from "../workspaceMaintenance";
 
 const CANONICAL_CAPABILITIES = new Set([
@@ -302,7 +303,8 @@ export const sweepExpiredPresenceHandler = async (ctx: MutationCtx) => {
     for (const item of presence.page) {
       await ctx.db.patch(item._id, { state: "offline" });
     }
-    if (!presence.isDone) {
+    const moreExpiredDrafts = await sweepExpiredDictationDrafts(ctx, now);
+    if (!presence.isDone || moreExpiredDrafts) {
       await ctx.scheduler.runAfter(0, makeFunctionReference<"mutation", Record<string, never>, null>(
         "cloudWorkspace:sweepExpiredPresence",
       ), {});

@@ -48,11 +48,18 @@ test("non-photo captures prioritize ahead of photos and collapse into one atomic
   assert.match(contracts, /struct AtomicCursorDeliveryInput/);
   assert.match(contracts, /let autoReady: Bool\?/);
   assert.match(contracts, /let cursorDelivery: AtomicCursorDeliveryInput\?/);
+  // Server returns nested `cursorDelivery: { deliveryId, idempotent, state }` on PutCloudBatchResponse.
+  assert.match(contracts, /let cursorDelivery: QueueCursorDeliveryResponse\?/);
 
   assert.match(workspaceStore, /if lhsHasPhoto != rhsHasPhoto \{ return !lhsHasPhoto \}/);
   assert.match(workspaceStore, /autoReady: !hasPhotos/);
   assert.match(workspaceStore, /if putResponse\.status != "ready"/);
+  assert.match(workspaceStore, /putResponse\.cursorDelivery\?\.deliveryId/);
   assert.match(workspaceStore, /atomicallyQueuedDeliveryIds\.insert\(queuedId\)/);
+  assert.match(workspaceStore, /historyCache\.upsertUploadedRecords/);
+  assert.match(workspaceSync, /workspaceDeltaPullRequestedWhileRunning = true/);
+  assert.match(workspaceSync, /pendingDeleteIds/);
+  assert.match(workspaceSync, /entry\.continuation\.resume\(returning: nil\)/);
   assert.match(captureActions, /atomicCursorDeliveryId:/);
 });
 

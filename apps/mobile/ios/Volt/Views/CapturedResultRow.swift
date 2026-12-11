@@ -2,10 +2,10 @@ import SwiftUI
 
 extension ScanResult {
     var galleryPhoto: GalleryPhoto {
-        galleryPhoto(remoteLoader: nil)
+        makeGalleryPhoto(remoteLoader: nil)
     }
 
-    func galleryPhoto(remoteLoader: (@Sendable () async -> UIImage?)?) -> GalleryPhoto {
+    func makeGalleryPhoto(remoteLoader: (@Sendable () async -> UIImage?)?) -> GalleryPhoto {
         let result = self
         let status: HistoryCaptureStatus = switch deliveryState {
         case .sent: .sent
@@ -49,7 +49,7 @@ struct CaptureHistoryPhotoBatch: View {
         }
         let serverResultId = result.serverResultId
         let workspace = store.cloudWorkspace
-        return result.galleryPhoto {
+        return result.makeGalleryPhoto {
             await workspace.loadRemotePhoto(batchId: batchId, resultId: serverResultId)
         }
     }
@@ -95,7 +95,7 @@ struct CapturedResultRow: View {
         }
         let serverResultId = result.serverResultId
         let workspace = store.cloudWorkspace
-        return result.galleryPhoto {
+        return result.makeGalleryPhoto {
             await workspace.loadRemotePhoto(batchId: batchId, resultId: serverResultId)
         }
     }

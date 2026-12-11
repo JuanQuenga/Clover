@@ -31,12 +31,10 @@ export type ComputerRegistrationClient = {
   ) => Promise<ComputerRegistration>;
 };
 
-type StoredComputerRegistration = ComputerRegistration & {
-  accountSubject?: string | null;
-};
+const COMPUTER_REGISTRATION_SUBJECT_KEY = "volt.cloudScanner.computerRegistrationSubject.v1";
 
 export async function clearComputerRegistrationCache(): Promise<void> {
-  await storageLocal.remove([COMPUTER_REGISTRATION_KEY]).catch(() => undefined);
+  await storageLocal.remove([COMPUTER_REGISTRATION_KEY, COMPUTER_REGISTRATION_SUBJECT_KEY]).catch(() => undefined);
 }
 
 /**
@@ -52,11 +50,14 @@ export async function registerComputer(
 ): Promise<ComputerRegistration> {
   const identity = await getMobileScannerExtensionIdentity();
   if (!options.force && typeof options.subject === "string" && options.subject.length > 0) {
-    const stored = await storageLocal.get([COMPUTER_REGISTRATION_KEY]).catch(() => undefined);
-    const cached = stored?.[COMPUTER_REGISTRATION_KEY] as Partial<StoredComputerRegistration> | undefined;
+    const stored = await storageLocal
+      .get([COMPUTER_REGISTRATION_KEY, COMPUTER_REGISTRATION_SUBJECT_KEY])
+      .catch(() => undefined);
+    const cached = stored?.[COMPUTER_REGISTRATION_KEY] as Partial<ComputerRegistration> | undefined;
+    const cachedSubject = stored?.[COMPUTER_REGISTRATION_SUBJECT_KEY];
     if (
       cached
-      && cached.accountSubject === options.subject
+      && cachedSubject === options.subject
       && cached.deviceId === identity.installId
       && typeof cached.expiresAt === "number"
       && cached.expiresAt - Date.now() > COMPUTER_REGISTRATION_DEDUPE_MARGIN_MS
@@ -70,8 +71,11 @@ export async function registerComputer(
     capabilities: COMPUTER_CAPABILITIES,
     ttlMs: COMPUTER_REGISTRATION_TTL_MS,
   });
-  const storedRecord: StoredComputerRegistration =
-    options.subject !== undefined ? { ...registration, accountSubject: options.subject } : registration;
-  await storageLocal.set({ [COMPUTER_REGISTRATION_KEY]: storedRecord });
+  await storageLocal.set({ [COMPUTER_REGISTRATION_KEY]: registration });
+  if (typeof options.subject === "string" && options.subject.length > 0) {
+    await storageLocal.set({ [COMPUTER_REGISTRATION_SUBJECT_KEY]: options.subject });
+  } else {
+    await storageLocal.remove([COMPUTER_REGISTRATION_SUBJECT_KEY]).catch(() => undefined);
+  }
   return registration;
 }

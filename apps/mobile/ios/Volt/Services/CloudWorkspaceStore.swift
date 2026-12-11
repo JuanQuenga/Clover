@@ -64,6 +64,7 @@ final class CloudWorkspaceStore {
     @ObservationIgnored private var deliveryExpiryTask: Task<Void, Never>?
     @ObservationIgnored var syncHeadSubscriptionTask: Task<Void, Never>?
     @ObservationIgnored var workspaceDeltaPullTask: Task<Void, Never>?
+    @ObservationIgnored var workspaceDeltaPullRequestedWhileRunning = false
     @ObservationIgnored var lastWorkspaceDeltaPullAt: Date?
     @ObservationIgnored var historyDidChangeHandler: (() -> Void)?
     @ObservationIgnored var pendingPhotoBatchRequests: [(key: PhotoDownloadItemRef, continuation: CheckedContinuation<BatchPhotoDownloadURLItem?, Never>)] = []
@@ -799,14 +800,27 @@ final class CloudWorkspaceStore {
                 let atomicDelivery = (!hasPhotos && records.count == 1)
                     ? records.first.flatMap { pendingAtomicCursorDeliveries.removeValue(forKey: $0.id) }
                     : nil
-                let putResponse = try await api.putBatch(batchRequest(
-                    for: records,
-                    photoDataByResult: photoDataByResult,
-                    credential: credential,
-                    autoReady: !hasPhotos,
-                    cursorDelivery: atomicDelivery
-                ))
-                if let queuedId = putResponse.cursorDeliveryId {
+                let putResponse: PutCloudBatchResponse
+                do {
+                    putResponse = try await api.putBatch(batchRequest(
+                        for: records,
+                        photoDataByResult: photoDataByResult,
+                        credential: credential,
+                        autoReady: !hasPhotos,
+                        cursorDelivery: atomicDelivery
+                    ))
+                } catch where atomicDelivery != nil && !(error is CancellationError) {
+                    // Do not let a stale/revoked cursor target fail saving the capture itself.
+                    if case MobileCloudError.credentialRevoked = error { throw error }
+                    putResponse = try await api.putBatch(batchRequest(
+                        for: records,
+                        photoDataByResult: photoDataByResult,
+                        credential: credential,
+                        autoReady: !hasPhotos,
+                        cursorDelivery: nil
+                    ))
+                }
+                if let queuedId = putResponse.cursorDelivery?.deliveryId {
                     atomicallyQueuedDeliveryIds.insert(queuedId)
                 }
                 for record in records {
@@ -830,6 +844,7 @@ final class CloudWorkspaceStore {
                 }
                 guard !Task.isCancelled, credential.deviceId == activeCredential?.deviceId else { return }
                 for record in records { try outbox.markUploaded(id: record.id) }
+                historyCache.upsertUploadedRecords(records, deviceId: credential.deviceId, syncSeq: putResponse.syncSeq)
                 noteSelfMutationSyncSeq(putResponse.syncSeq)
                 notifyHistoryChanged()
                 lastError = nil

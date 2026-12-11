@@ -3,18 +3,19 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Local persistent cache of synced cloud workspace scan results and on-demand
-/// remote photo previews.
+/// Local persistent cache of synced cloud workspace scan results, durable
+/// pending remote deletions, and on-demand remote photo previews.
 ///
 /// Stored separately from `DurableCaptureOutbox` so switching accounts or
 /// signing out wipes synced cloud history cleanly without touching pending
 /// local captures awaiting an account-switch decision.
 @MainActor
 final class WorkspaceHistoryCache {
-    private struct SnapshotFile: Codable {
+    private struct SnapshotFile: Codable, Sendable {
         var workspaceId: String
         var lastSyncSeq: Int?
         var itemsById: [String: SyncedWorkspaceResult]
+        var pendingDeleteIds: Set<String>?
     }
 
     private let fileManager: FileManager
@@ -23,10 +24,16 @@ final class WorkspaceHistoryCache {
     private(set) var activeWorkspaceId: String?
     private(set) var lastSyncSeq: Int?
     private(set) var itemsById: [String: SyncedWorkspaceResult] = [:]
+    private(set) var pendingDeleteIds: Set<String> = []
+    /// In-memory index of cached remote photo filenames (`safeFilename(resultId) -> URL`)
+    /// so `projectedResults` never stats the filesystem per photo on the main actor.
+    private var cachedPhotoFilenames: Set<String> = []
+    private var persistTask: Task<Void, Never>?
 
     /// Bounded on-disk remote photo cache (~80 MB).
     static let maxPhotoCacheBytes: Int64 = 80 * 1024 * 1024
     static let previewMaxPixelSize = 1280
+    private static let persistDebounce: Duration = .milliseconds(150)
 
     init(
         fileManager: FileManager = .default,
@@ -42,29 +49,76 @@ final class WorkspaceHistoryCache {
 
     func bind(workspaceId: String?) {
         guard activeWorkspaceId != workspaceId else { return }
+        persistTask?.cancel()
+        persistTask = nil
         activeWorkspaceId = workspaceId
         lastSyncSeq = nil
         itemsById = [:]
+        pendingDeleteIds = []
+        cachedPhotoFilenames = []
         guard let workspaceId else { return }
         load(workspaceId: workspaceId)
+        indexCachedPhotos(workspaceId: workspaceId)
     }
 
     /// Wipes in-memory and on-disk synced history + remote photo previews for the
     /// active workspace (or all workspaces on sign-out). Never touches the outbox.
     func clearAll() {
+        persistTask?.cancel()
+        persistTask = nil
         activeWorkspaceId = nil
         lastSyncSeq = nil
         itemsById = [:]
-        try? fileManager.removeItem(at: historyRootURL)
-        try? fileManager.removeItem(at: photoCacheRootURL)
+        pendingDeleteIds = []
+        cachedPhotoFilenames = []
+        let historyRoot = historyRootURL
+        let photoRoot = photoCacheRootURL
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            try? fm.removeItem(at: historyRoot)
+            try? fm.removeItem(at: photoRoot)
+        }
     }
 
     func advanceSyncSeqIfSequential(to nextSeq: Int) {
         guard let current = lastSyncSeq else { return }
         if nextSeq == current + 1 {
             lastSyncSeq = nextSeq
-            persistActiveWorkspace()
+            schedulePersistActiveWorkspace()
         }
+    }
+
+    /// Upserts our own newly uploaded outbox captures so they remain in
+    /// `itemsById` even when self-echo suppression skips a delta pull and
+    /// after the local outbox prunes uploaded records at 3 days.
+    func upsertUploadedRecords(
+        _ records: [CloudCaptureRecord],
+        deviceId: String,
+        syncSeq: Int?
+    ) {
+        guard activeWorkspaceId != nil, !records.isEmpty else { return }
+        let seq = syncSeq ?? (lastSyncSeq ?? 0)
+        for record in records {
+            let serverId = record.idempotencyKey
+            guard !pendingDeleteIds.contains(serverId) else { continue }
+            let isPhoto = record.kind == "photo"
+            itemsById[serverId] = SyncedWorkspaceResult(
+                id: serverId,
+                batchId: record.batchId,
+                sourceDeviceId: deviceId,
+                type: record.kind,
+                deliveryState: "available",
+                value: isPhoto ? nil : record.value,
+                format: record.format,
+                photoObjectKey: nil,
+                photoReady: isPhoto ? true : nil,
+                contentType: record.photoContentType,
+                byteCount: 0,
+                createdAt: Self.isoFormatterWithFractional.string(from: record.capturedAt),
+                syncSeq: seq
+            )
+        }
+        schedulePersistActiveWorkspace()
     }
 
     /// Applies one or more delta pages from `/api/mobile/workspace/sync` and
@@ -80,6 +134,8 @@ final class WorkspaceHistoryCache {
             activeWorkspaceId = workspaceId
             lastSyncSeq = nil
             itemsById = [:]
+            pendingDeleteIds = []
+            indexCachedPhotos(workspaceId: workspaceId)
         }
         if reset {
             itemsById = [:]
@@ -88,61 +144,103 @@ final class WorkspaceHistoryCache {
         for item in results {
             if item.deliveryState == "deleted" {
                 itemsById.removeValue(forKey: item.id)
+                pendingDeleteIds.remove(item.id)
                 deletedIds.insert(item.id)
                 removeCachedPhoto(workspaceId: workspaceId, resultId: item.id)
-            } else {
+            } else if !pendingDeleteIds.contains(item.id) {
                 itemsById[item.id] = item
             }
         }
-        lastSyncSeq = max(lastSyncSeq ?? 0, seq)
-        persistActiveWorkspace()
+        lastSyncSeq = reset ? seq : max(lastSyncSeq ?? 0, seq)
+        schedulePersistActiveWorkspace()
         return deletedIds
     }
 
+    /// Marks result IDs as pending durable remote deletion and removes them
+    /// optimistically from `itemsById`.
     @discardableResult
-    func removeLocal(resultIds: [String]) -> [SyncedWorkspaceResult] {
+    func markPendingDelete(resultIds: [String]) -> [SyncedWorkspaceResult] {
         var removed: [SyncedWorkspaceResult] = []
         for resultId in resultIds {
+            pendingDeleteIds.insert(resultId)
             if let existing = itemsById.removeValue(forKey: resultId) {
                 removed.append(existing)
             }
         }
-        if !removed.isEmpty {
-            persistActiveWorkspace()
+        if !resultIds.isEmpty {
+            schedulePersistActiveWorkspace()
         }
         return removed
+    }
+
+    func clearPendingDeletes(resultIds: [String]) {
+        guard !resultIds.isEmpty else { return }
+        var changed = false
+        for resultId in resultIds {
+            if pendingDeleteIds.remove(resultId) != nil {
+                changed = true
+            }
+        }
+        if changed {
+            schedulePersistActiveWorkspace()
+        }
     }
 
     func upsertLocal(_ items: [SyncedWorkspaceResult]) {
         guard !items.isEmpty else { return }
         for item in items {
+            pendingDeleteIds.remove(item.id)
             itemsById[item.id] = item
         }
-        persistActiveWorkspace()
+        schedulePersistActiveWorkspace()
     }
 
     func cachedPhotoURL(workspaceId: String, resultId: String) -> URL? {
-        let url = photoFileURL(workspaceId: workspaceId, resultId: resultId)
-        return fileManager.fileExists(atPath: url.path) ? url : nil
+        guard activeWorkspaceId == workspaceId else { return nil }
+        let filename = "\(Self.safeFilename(resultId)).jpg"
+        guard cachedPhotoFilenames.contains(filename) else { return nil }
+        return photoDirectoryURL(workspaceId: workspaceId).appending(path: filename)
     }
 
-    @discardableResult
-    func storeCachedPhoto(workspaceId: String, resultId: String, rawJPEGData: Data) -> URL? {
+    func photoTargetURL(workspaceId: String, resultId: String) -> (directory: URL, fileURL: URL, filename: String) {
         let dir = photoDirectoryURL(workspaceId: workspaceId)
-        do {
-            try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-            let bytes = Self.downsampledPreview(of: rawJPEGData) ?? rawJPEGData
-            let url = photoFileURL(workspaceId: workspaceId, resultId: resultId)
-            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
-            enforcePhotoCacheBudget(in: dir)
-            return url
-        } catch {
-            return nil
-        }
+        let filename = "\(Self.safeFilename(resultId)).jpg"
+        return (dir, dir.appending(path: filename), filename)
+    }
+
+    func registerCachedPhotoFilename(workspaceId: String, filename: String) {
+        guard activeWorkspaceId == workspaceId else { return }
+        cachedPhotoFilenames.insert(filename)
     }
 
     func removeCachedPhoto(workspaceId: String, resultId: String) {
-        try? fileManager.removeItem(at: photoFileURL(workspaceId: workspaceId, resultId: resultId))
+        let filename = "\(Self.safeFilename(resultId)).jpg"
+        if activeWorkspaceId == workspaceId {
+            cachedPhotoFilenames.remove(filename)
+        }
+        let url = photoDirectoryURL(workspaceId: workspaceId).appending(path: filename)
+        Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Downsamples and writes a remote JPEG preview off the main actor, enforcing
+    /// the bounded cache budget, and returns the downsampled bytes.
+    nonisolated static func storePhotoPreviewOffMain(
+        rawJPEGData: Data,
+        directory: URL,
+        fileURL: URL
+    ) -> Data {
+        let previewData = downsampledPreview(of: rawJPEGData) ?? rawJPEGData
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            try previewData.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            enforcePhotoCacheBudgetOffMain(in: directory, fileManager: fm)
+        } catch {
+            // Best-effort disk cache; caller still receives decoded preview bytes.
+        }
+        return previewData
     }
 
     /// Projects a unified timeline combining local durable outbox captures with
@@ -165,7 +263,7 @@ final class WorkspaceHistoryCache {
         var consumedOutboxKeys: Set<String> = []
         let workspaceId = activeWorkspaceId
 
-        for item in itemsById.values where item.deliveryState == "available" {
+        for item in itemsById.values where item.deliveryState == "available" && !pendingDeleteIds.contains(item.id) {
             if let local = outboxByServerId[item.id] {
                 consumedOutboxKeys.insert(item.id)
                 let state = outboxStateByServerId[item.id]
@@ -192,7 +290,8 @@ final class WorkspaceHistoryCache {
 
         // Include any local outbox captures not yet present in the remote cache
         // (e.g., offline captures, pending uploads, or retained items).
-        for result in outboxResults where !consumedOutboxKeys.contains(result.serverResultId) {
+        for result in outboxResults where !consumedOutboxKeys.contains(result.serverResultId)
+            && !pendingDeleteIds.contains(result.serverResultId) {
             merged.append(result)
         }
 
@@ -254,8 +353,13 @@ final class WorkspaceHistoryCache {
         photoCacheRootURL.appending(path: Self.safeFilename(workspaceId), directoryHint: .isDirectory)
     }
 
-    private func photoFileURL(workspaceId: String, resultId: String) -> URL {
-        photoDirectoryURL(workspaceId: workspaceId).appending(path: "\(Self.safeFilename(resultId)).jpg")
+    private func indexCachedPhotos(workspaceId: String) {
+        let dir = photoDirectoryURL(workspaceId: workspaceId)
+        guard let names = try? fileManager.contentsOfDirectory(atPath: dir.path) else {
+            cachedPhotoFilenames = []
+            return
+        }
+        cachedPhotoFilenames = Set(names)
     }
 
     private func load(workspaceId: String) {
@@ -266,25 +370,35 @@ final class WorkspaceHistoryCache {
         else { return }
         lastSyncSeq = file.lastSyncSeq
         itemsById = file.itemsById
+        pendingDeleteIds = file.pendingDeleteIds ?? []
     }
 
-    private func persistActiveWorkspace() {
+    private func schedulePersistActiveWorkspace() {
         guard let workspaceId = activeWorkspaceId else { return }
-        do {
-            try fileManager.createDirectory(at: historyRootURL, withIntermediateDirectories: true)
-            let snapshot = SnapshotFile(
-                workspaceId: workspaceId,
-                lastSyncSeq: lastSyncSeq,
-                itemsById: itemsById
-            )
-            let data = try JSONEncoder().encode(snapshot)
-            try data.write(to: historyFileURL(workspaceId: workspaceId), options: [.atomic, .completeFileProtection])
-        } catch {
-            // Best-effort cache write; server remains source of truth.
+        let snapshot = SnapshotFile(
+            workspaceId: workspaceId,
+            lastSyncSeq: lastSyncSeq,
+            itemsById: itemsById,
+            pendingDeleteIds: pendingDeleteIds.isEmpty ? nil : pendingDeleteIds
+        )
+        let rootURL = historyRootURL
+        let fileURL = historyFileURL(workspaceId: workspaceId)
+        persistTask?.cancel()
+        persistTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: Self.persistDebounce)
+            guard !Task.isCancelled else { return }
+            let fm = FileManager.default
+            do {
+                try fm.createDirectory(at: rootURL, withIntermediateDirectories: true)
+                let data = try JSONEncoder().encode(snapshot)
+                try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            } catch {
+                // Best-effort cache write; server remains source of truth.
+            }
         }
     }
 
-    private func enforcePhotoCacheBudget(in directory: URL) {
+    private nonisolated static func enforcePhotoCacheBudgetOffMain(in directory: URL, fileManager: FileManager) {
         guard let files = try? fileManager.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
@@ -299,15 +413,15 @@ final class WorkspaceHistoryCache {
             totalSize += size
             entries.append((url, size, modified))
         }
-        guard totalSize > Self.maxPhotoCacheBytes else { return }
+        guard totalSize > maxPhotoCacheBytes else { return }
         entries.sort { $0.modified < $1.modified }
-        for entry in entries where totalSize > Self.maxPhotoCacheBytes {
+        for entry in entries where totalSize > maxPhotoCacheBytes {
             try? fileManager.removeItem(at: entry.url)
             totalSize -= entry.size
         }
     }
 
-    private static func safeFilename(_ raw: String) -> String {
+    private nonisolated static func safeFilename(_ raw: String) -> String {
         let digest = SHA256.hash(data: Data(raw.utf8))
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
@@ -329,7 +443,7 @@ final class WorkspaceHistoryCache {
         return formatter
     }()
 
-    private static func downsampledPreview(of data: Data) -> Data? {
+    private nonisolated static func downsampledPreview(of data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,

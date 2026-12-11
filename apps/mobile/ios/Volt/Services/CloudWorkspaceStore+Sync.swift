@@ -2,8 +2,8 @@ import ConvexMobile
 import Foundation
 import UIKit
 
-/// Cost-controlled cloud workspace history sync, remote delete/restore, and
-/// batched on-demand remote photo loading for `CloudWorkspaceStore`.
+/// Cost-controlled cloud workspace history sync, durable remote delete/restore,
+/// and batched on-demand remote photo loading for `CloudWorkspaceStore`.
 ///
 /// Subscribes only to the 1-row `cloudWorkspace:workspaceSyncHeadForDevice` query
 /// while the app is foregrounded. When `head.seq > localWatermark`, fetches only
@@ -33,14 +33,20 @@ extension CloudWorkspaceStore {
     func bindHistoryCacheToActiveWorkspace() {
         historyCache.bind(workspaceId: activeCredentialForSync?.workspaceId)
         notifyHistoryChanged()
+        flushPendingDeletesIfNeeded()
     }
 
     func clearSyncedHistoryCache() {
         workspaceDeltaPullTask?.cancel()
         workspaceDeltaPullTask = nil
+        workspaceDeltaPullRequestedWhileRunning = false
         photoBatchFlushTask?.cancel()
         photoBatchFlushTask = nil
+        let orphanedRequests = pendingPhotoBatchRequests
         pendingPhotoBatchRequests.removeAll()
+        for entry in orphanedRequests {
+            entry.continuation.resume(returning: nil)
+        }
         inFlightPhotoDownloads.values.forEach { $0.cancel() }
         inFlightPhotoDownloads.removeAll()
         lastWorkspaceDeltaPullAt = nil
@@ -59,6 +65,7 @@ extension CloudWorkspaceStore {
               let credential = activeCredentialForSync
         else { return }
         historyCache.bind(workspaceId: credential.workspaceId)
+        flushPendingDeletesIfNeeded()
         let deviceId = credential.deviceId
         let workspaceId = credential.workspaceId
         let publisher = client.subscribe(
@@ -98,6 +105,7 @@ extension CloudWorkspaceStore {
         syncHeadSubscriptionTask = nil
         workspaceDeltaPullTask?.cancel()
         workspaceDeltaPullTask = nil
+        workspaceDeltaPullRequestedWhileRunning = false
     }
 
     private func scheduleWorkspaceSyncHeadRetry(deviceId: String) {
@@ -118,6 +126,7 @@ extension CloudWorkspaceStore {
 
     func refreshWorkspaceHistory(force: Bool = false) async {
         guard cloudWorkspaceEnabled, activeCredentialForSync != nil else { return }
+        flushPendingDeletesIfNeeded()
         if !force,
            let lastPull = lastWorkspaceDeltaPullAt,
            Date.now.timeIntervalSince(lastPull) < Self.automaticSyncCooldown,
@@ -132,13 +141,18 @@ extension CloudWorkspaceStore {
 
     func triggerWorkspaceDeltaPull(force: Bool = false) {
         guard cloudWorkspaceEnabled, let credential = activeCredentialForSync else { return }
+        flushPendingDeletesIfNeeded()
         if !force,
            let lastPull = lastWorkspaceDeltaPullAt,
            Date.now.timeIntervalSince(lastPull) < Self.automaticSyncCooldown,
            historyCache.lastSyncSeq != nil {
             return
         }
-        if workspaceDeltaPullTask != nil { return }
+        if workspaceDeltaPullTask != nil {
+            workspaceDeltaPullRequestedWhileRunning = true
+            return
+        }
+        workspaceDeltaPullRequestedWhileRunning = false
         workspaceDeltaPullTask = Task { [weak self] in
             await self?.runWorkspaceDeltaPull(credential: credential)
         }
@@ -149,13 +163,19 @@ extension CloudWorkspaceStore {
         defer {
             isRefreshingHistory = false
             workspaceDeltaPullTask = nil
+            if workspaceDeltaPullRequestedWhileRunning {
+                workspaceDeltaPullRequestedWhileRunning = false
+                triggerWorkspaceDeltaPull(force: true)
+            }
         }
         historyCache.bind(workspaceId: credential.workspaceId)
         var sinceSeq = historyCache.lastSyncSeq
         var reset = sinceSeq == nil
         var cursor: String? = nil
         var collected: [SyncedWorkspaceResult] = []
-        var latestSeq = sinceSeq ?? 0
+        // Conservative watermark: capture the FIRST page's seq so rows mutated
+        // while draining subsequent pages are caught by the next delta pull.
+        var firstPageSeq: Int? = nil
         var workspaceChanged = false
 
         while !Task.isCancelled {
@@ -176,10 +196,13 @@ extension CloudWorkspaceStore {
                     sinceSeq = nil
                     cursor = nil
                     collected = []
+                    firstPageSeq = nil
                     reset = true
                     continue
                 }
-                latestSeq = max(latestSeq, page.seq)
+                if firstPageSeq == nil {
+                    firstPageSeq = page.seq
+                }
                 if page.unchanged {
                     lastWorkspaceDeltaPullAt = .now
                     return
@@ -201,24 +224,33 @@ extension CloudWorkspaceStore {
         }
 
         guard !Task.isCancelled, !workspaceChanged, activeCredentialForSync?.deviceId == credential.deviceId else { return }
+        let watermarkSeq = firstPageSeq ?? (sinceSeq ?? 0)
         let deletedServerIds = historyCache.applyDelta(
             workspaceId: credential.workspaceId,
-            seq: latestSeq,
+            seq: watermarkSeq,
             results: collected,
             reset: reset
         )
         lastWorkspaceDeltaPullAt = .now
 
-        // Clean matching already-uploaded local outbox rows tombstoned on another device.
+        // Clean matching already-uploaded local outbox rows tombstoned on another device,
+        // and on authoritative reset also prune uploaded outbox rows absent from the server.
+        var outboxIdsToRemove = Set<UUID>()
         if !deletedServerIds.isEmpty {
-            let matchingLocalIds = Set(
-                outbox.records
-                    .filter { $0.state == .uploaded && deletedServerIds.contains($0.idempotencyKey) }
-                    .map(\.id)
-            )
-            if !matchingLocalIds.isEmpty {
-                try? outbox.remove(ids: matchingLocalIds)
+            for record in outbox.records where record.state == .uploaded && deletedServerIds.contains(record.idempotencyKey) {
+                outboxIdsToRemove.insert(record.id)
             }
+        }
+        if reset {
+            let liveServerIds = Set(collected.filter { $0.deliveryState == "available" }.map(\.id))
+            for record in outbox.records where record.state == .uploaded
+                && record.workspaceId == credential.workspaceId
+                && !liveServerIds.contains(record.idempotencyKey) {
+                outboxIdsToRemove.insert(record.id)
+            }
+        }
+        if !outboxIdsToRemove.isEmpty {
+            try? outbox.remove(ids: outboxIdsToRemove)
         }
         notifyHistoryChanged()
     }
@@ -227,28 +259,38 @@ extension CloudWorkspaceStore {
     func deleteWorkspaceResult(_ result: ScanResult) -> [SyncedWorkspaceResult] {
         let serverId = result.serverResultId
         try? outbox.remove(id: result.id)
-        let removedRemote = historyCache.removeLocal(resultIds: [serverId])
+        let removedRemote = historyCache.markPendingDelete(resultIds: [serverId])
         updateOwnershipConflict()
         notifyHistoryChanged()
+        flushPendingDeletesIfNeeded()
+        return removedRemote
+    }
 
-        guard cloudWorkspaceEnabled, let credential = activeCredentialForSync else { return removedRemote }
+    func flushPendingDeletesIfNeeded() {
+        guard cloudWorkspaceEnabled,
+              let credential = activeCredentialForSync,
+              !historyCache.pendingDeleteIds.isEmpty
+        else { return }
+        let idsToDelete = Array(historyCache.pendingDeleteIds)
         Task { [weak self] in
             guard let self else { return }
             do {
                 let response = try await self.api.deleteWorkspaceResults(MobileResultMutationRequest(
                     deviceId: credential.deviceId,
                     deviceSecret: credential.value,
-                    resultIds: [serverId]
+                    resultIds: idsToDelete
                 ))
+                guard self.activeCredentialForSync?.deviceId == credential.deviceId else { return }
+                self.historyCache.clearPendingDeletes(resultIds: idsToDelete)
                 self.noteSelfMutationSyncSeq(response.syncSeq)
             } catch {
-                // Delta sync will reconcile if the deletion failed while offline.
+                // Pending deletions stay persisted in WorkspaceHistoryCache and retry on next sync.
             }
         }
-        return removedRemote
     }
 
     func restoreWorkspaceResults(resultIds: [String], cachedItems: [SyncedWorkspaceResult]) {
+        historyCache.clearPendingDeletes(resultIds: resultIds)
         if !cachedItems.isEmpty {
             historyCache.upsertLocal(cachedItems)
             notifyHistoryChanged()
@@ -257,12 +299,12 @@ extension CloudWorkspaceStore {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let response = try await self.api.restoreWorkspaceResults(MobileResultMutationRequest(
+                _ = try await self.api.restoreWorkspaceResults(MobileResultMutationRequest(
                     deviceId: credential.deviceId,
                     deviceSecret: credential.value,
                     resultIds: resultIds
                 ))
-                self.noteSelfMutationSyncSeq(response.syncSeq)
+                // Do NOT skip our own syncSeq here so the forced pull fetches the restored item.
                 self.triggerWorkspaceDeltaPull(force: true)
             } catch {
                 // Next foreground sync reconciles authoritative server state.
@@ -271,15 +313,17 @@ extension CloudWorkspaceStore {
     }
 
     /// Lazily loads a remote workspace photo on demand, coalescing concurrent
-    /// thumbnail requests into a single batched `POST /api/mobile/photos/download-urls`
-    /// action call (up to 20 photos per Convex action) and caching on disk.
+    /// thumbnail requests into batched `POST /api/mobile/photos/download-urls`
+    /// action calls (chunked by 20) and decoding/downsampling off the main actor.
     func loadRemotePhoto(batchId: String, resultId: String) async -> UIImage? {
         guard let credential = activeCredentialForSync else { return nil }
         let workspaceId = credential.workspaceId
-        if let cachedURL = historyCache.cachedPhotoURL(workspaceId: workspaceId, resultId: resultId),
-           let data = try? Data(contentsOf: cachedURL),
-           let image = UIImage(data: data) {
-            return image
+        if let cachedURL = historyCache.cachedPhotoURL(workspaceId: workspaceId, resultId: resultId) {
+            let cachedImage = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard let data = try? Data(contentsOf: cachedURL) else { return nil }
+                return UIImage(data: data)
+            }.value
+            if let cachedImage { return cachedImage }
         }
 
         let key = PhotoDownloadItemRef(batchId: batchId, resultId: resultId)
@@ -287,14 +331,23 @@ extension CloudWorkspaceStore {
             return await existing.value
         }
 
+        let target = historyCache.photoTargetURL(workspaceId: workspaceId, resultId: resultId)
         let task = Task<UIImage?, Never> { [weak self] in
             guard let self else { return nil }
             let presigned = await self.requestPresignedDownloadURL(for: key, credential: credential)
             guard let presigned, let url = presigned.url else { return nil }
             do {
-                let data = try await self.api.downloadPhoto(from: url, headers: presigned.headers ?? [:])
-                _ = self.historyCache.storeCachedPhoto(workspaceId: workspaceId, resultId: resultId, rawJPEGData: data)
-                return UIImage(data: data)
+                let rawData = try await self.api.downloadPhoto(from: url, headers: presigned.headers ?? [:])
+                let previewImage = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                    let previewBytes = WorkspaceHistoryCache.storePhotoPreviewOffMain(
+                        rawJPEGData: rawData,
+                        directory: target.directory,
+                        fileURL: target.fileURL
+                    )
+                    return UIImage(data: previewBytes)
+                }.value
+                self.historyCache.registerCachedPhotoFilename(workspaceId: workspaceId, filename: target.filename)
+                return previewImage
             } catch {
                 return nil
             }
@@ -328,15 +381,34 @@ extension CloudWorkspaceStore {
 
     private func flushPendingPhotoBatch(credential: CloudDeviceCredential) async {
         guard !pendingPhotoBatchRequests.isEmpty else { return }
-        let batch = pendingPhotoBatchRequests
-        pendingPhotoBatchRequests.removeAll()
-        let uniqueRefs = Array(Set(batch.map(\.key))).prefix(Self.maxPhotoDownloadBatch)
+        // Take up to 20 distinct photo refs per backend action; leave any overflow
+        // queued for an immediate follow-up flush so no awaiting caller gets dropped.
+        var selectedKeys: [PhotoDownloadItemRef] = []
+        var selectedKeySet: Set<PhotoDownloadItemRef> = []
+        var batch: [(key: PhotoDownloadItemRef, continuation: CheckedContinuation<BatchPhotoDownloadURLItem?, Never>)] = []
+        var remaining: [(key: PhotoDownloadItemRef, continuation: CheckedContinuation<BatchPhotoDownloadURLItem?, Never>)] = []
+        for entry in pendingPhotoBatchRequests {
+            if selectedKeySet.contains(entry.key) {
+                batch.append(entry)
+            } else if selectedKeys.count < Self.maxPhotoDownloadBatch {
+                selectedKeySet.insert(entry.key)
+                selectedKeys.append(entry.key)
+                batch.append(entry)
+            } else {
+                remaining.append(entry)
+            }
+        }
+        pendingPhotoBatchRequests = remaining
+        if !remaining.isEmpty {
+            Task { await self.flushPendingPhotoBatch(credential: credential) }
+        }
+
         var resultsByRef: [PhotoDownloadItemRef: BatchPhotoDownloadURLItem] = [:]
         do {
             let response = try await api.createPhotoDownloadURLs(BatchPhotoDownloadURLsRequest(
                 deviceId: credential.deviceId,
                 deviceSecret: credential.value,
-                items: Array(uniqueRefs)
+                items: selectedKeys
             ))
             for item in response.items {
                 resultsByRef[PhotoDownloadItemRef(batchId: item.batchId, resultId: item.resultId)] = item

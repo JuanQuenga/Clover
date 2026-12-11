@@ -83,8 +83,21 @@ describe("workspaceSyncState head+delta sync and atomic capture", () => {
       },
     });
     expect(atomic.status).toBe("ready");
-    expect(atomic.cursorDelivery).toMatchObject({ deliveryId: "del-live-1", state: "pending" });
+    expect(atomic.cursorDelivery).toMatchObject({ deliveryId: "del-live-1", idempotent: false, state: "pending" });
     expect(atomic.syncSeq).toBe(seqBefore + 1);
+
+    // Re-queuing the same deliveryId with a different clientCreatedAt stays idempotent (never conflicts).
+    const idempotentRetry = await t.mutation(api.cloudWorkspace.queueCursorDelivery, {
+      ...cred,
+      deliveryId: "del-live-1",
+      resultId: "res-live-1",
+      targetDeviceId: "delta-chrome",
+      kind: "barcode",
+      text: "888462500395",
+      format: "upc-a",
+      clientCreatedAt: Date.now() + 5_000,
+    });
+    expect(idempotentRetry).toEqual({ deliveryId: "del-live-1", idempotent: true, state: "pending" });
 
     // Pending cursor delivery is immediately visible with zero extra round trips!
     const pending = await alice.query(pendingCursorDeliveries, { installationId: "delta-chrome" });
@@ -121,8 +134,9 @@ describe("workspaceSyncState head+delta sync and atomic capture", () => {
     expect(unchanged?.results).toHaveLength(0);
   });
 
-  test("dictation drafts expire automatically on schedule without Date.now() in live queries", async () => {
+  test("dictation drafts are pruned by sweepExpiredPresence without Date.now() in live queries", async () => {
     const { vi } = await import("vitest");
+    const { internal } = await import("./_generated/api");
     vi.useFakeTimers();
     try {
       const t = convexTest(schema, modules);
@@ -147,7 +161,7 @@ describe("workspaceSyncState head+delta sync and atomic capture", () => {
         await alice.query(api.cloudWorkspace.liveDictationDraftsForComputer, { installationId: "dict-chrome" }),
       ).toHaveLength(1);
       vi.advanceTimersByTime(5 * 60 * 1000 + 1);
-      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      await t.mutation(internal.cloudWorkspace.sweepExpiredPresence, {});
       expect(
         await alice.query(api.cloudWorkspace.liveDictationDraftsForComputer, { installationId: "dict-chrome" }),
       ).toEqual([]);

@@ -113,12 +113,6 @@ export const clearDictationDraft = mutation({
   handler: dictation.clearDictationDraftHandler,
 });
 
-export const expireDictationDraft = internalMutation({
-  args: dictation.expireDictationDraftArgs,
-  returns: dictation.expireDictationDraftReturns,
-  handler: dictation.expireDictationDraftHandler,
-});
-
 export const liveDictationDraftsForComputer = query({
   args: dictation.liveDictationDraftsForComputerArgs,
   returns: dictation.liveDictationDraftsForComputerReturns,
