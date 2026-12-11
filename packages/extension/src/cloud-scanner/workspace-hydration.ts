@@ -161,7 +161,7 @@ export async function hydrateWorkspaceReplica(
           failedCount += 1;
           return;
         }
-        await saveMobileScannerPhoto({
+        const saved = await saveMobileScannerPhoto({
           id: result.id,
           kind: "photo",
           photoBatchId: result.batchId,
@@ -171,6 +171,10 @@ export async function hydrateWorkspaceReplica(
           capturedAt: result.capturedAt,
           blob,
         }, { batchId: result.batchId });
+        if (!saved) {
+          if (isCurrent()) failedCount += 1;
+          return;
+        }
       } else {
         if (!result.value) return;
         await saveMobileScannerScan({

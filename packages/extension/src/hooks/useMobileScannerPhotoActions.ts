@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type React from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { HydratedMobileScannerPhotoResult } from "../domain/mobile-scanner-results";
@@ -20,6 +20,35 @@ import {
   resolvePhotoDragSelection,
 } from "../domain/mobile-scanner-timeline";
 
+// Cross-origin drag-and-drop from the sidepanel into Shopify/eBay relies on
+// synchronous DataTransfer.setData(PHOTO_DROP_MIME, ...) during dragstart.
+// Cache blob -> dataUrl lazily in WeakMaps so thumbnails stay on fast blob: URLs
+// without blocking initial mount, while recent/selected photos are ready to drag.
+const DRAG_WARMUP_PHOTO_LIMIT = 24;
+const photoBlobDataUrlCache = new WeakMap<Blob, string>();
+const photoBlobDataUrlInFlight = new WeakSet<Blob>();
+
+function warmBlobDataUrl(blob: Blob | undefined) {
+  if (!blob || photoBlobDataUrlCache.has(blob) || photoBlobDataUrlInFlight.has(blob)) return;
+  photoBlobDataUrlInFlight.add(blob);
+  void blobToDataUrl(blob)
+    .then((dataUrl) => {
+      if (dataUrl.startsWith("data:")) {
+        photoBlobDataUrlCache.set(blob, dataUrl);
+      }
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      photoBlobDataUrlInFlight.delete(blob);
+    });
+}
+
+function synchronousDragDataUrl(photo: MobilePhoto): string | undefined {
+  if (photo.dataUrl?.startsWith("data:")) return photo.dataUrl;
+  if (photo.blob) return photoBlobDataUrlCache.get(photo.blob);
+  return undefined;
+}
+
 async function photoToClipboardPngBlob(photo: MobilePhoto) {
   if (photo.dataUrl) return dataUrlToPngBlob(photo.dataUrl);
   if (photo.blob) return dataUrlToPngBlob(await blobToDataUrl(photo.blob));
@@ -38,17 +67,73 @@ function setPhotoDragImage(event: React.DragEvent, photo: MobilePhoto) {
 }
 
 export function useMobileScannerPhotoActions({
+  photos = [],
   selectedPhotoIds,
   selectedPhotos,
   setSelectedPhotoIds,
   flashFeedback,
 }: {
+  photos?: MobilePhoto[];
   selectedPhotoIds: Set<string>;
   selectedPhotos: MobilePhoto[];
   setSelectedPhotoIds: Dispatch<SetStateAction<Set<string>>>;
   flashFeedback: (message: string, tone?: SidepanelToastTone) => void;
 }) {
+  useEffect(() => {
+    const queue: Blob[] = [];
+    const seen = new Set<Blob>();
+    for (const photo of selectedPhotos) {
+      if (photo.blob && !photo.dataUrl?.startsWith("data:") && !photoBlobDataUrlCache.has(photo.blob) && !seen.has(photo.blob)) {
+        seen.add(photo.blob);
+        queue.push(photo.blob);
+      }
+    }
+    for (const photo of photos.slice(0, DRAG_WARMUP_PHOTO_LIMIT)) {
+      if (photo.blob && !photo.dataUrl?.startsWith("data:") && !photoBlobDataUrlCache.has(photo.blob) && !seen.has(photo.blob)) {
+        seen.add(photo.blob);
+        queue.push(photo.blob);
+      }
+    }
+    if (queue.length === 0) return;
+
+    let cancelled = false;
+    let index = 0;
+    let handle: number | undefined;
+    const schedule = (fn: () => void) => {
+      if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+        handle = window.requestIdleCallback(fn, { timeout: 1000 });
+      } else {
+        handle = window.setTimeout(fn, 16);
+      }
+    };
+    const cancel = () => {
+      if (handle === undefined) return;
+      if (typeof window !== "undefined" && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(handle);
+      } else {
+        window.clearTimeout(handle);
+      }
+    };
+    const step = () => {
+      if (cancelled || index >= queue.length) return;
+      warmBlobDataUrl(queue[index++]);
+      if (index < queue.length) schedule(step);
+    };
+    schedule(step);
+    return () => {
+      cancelled = true;
+      cancel();
+    };
+  }, [photos, selectedPhotos]);
+
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  const selectedPhotosRef = useRef(selectedPhotos);
+  selectedPhotosRef.current = selectedPhotos;
+
   const prepareActiveTabForPhotoDrop = useCallback(async () => {
+    for (const photo of selectedPhotosRef.current) warmBlobDataUrl(photo.blob);
+    for (const photo of photosRef.current.slice(0, DRAG_WARMUP_PHOTO_LIMIT)) warmBlobDataUrl(photo.blob);
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) return;
@@ -101,8 +186,13 @@ export function useMobileScannerPhotoActions({
   );
 
   const getTransferDataUrl = useCallback(async (photo: MobilePhoto) => {
-    if (photo.dataUrl?.startsWith("data:")) return photo.dataUrl;
-    if (photo.blob) return blobToDataUrl(photo.blob);
+    const syncUrl = synchronousDragDataUrl(photo);
+    if (syncUrl) return syncUrl;
+    if (photo.blob) {
+      const dataUrl = await blobToDataUrl(photo.blob);
+      if (dataUrl.startsWith("data:")) photoBlobDataUrlCache.set(photo.blob, dataUrl);
+      return dataUrl;
+    }
     return null;
   }, []);
 
@@ -154,12 +244,19 @@ export function useMobileScannerPhotoActions({
   const writePhotoDragData = useCallback(
     (event: React.DragEvent, sourcePhotos: MobilePhoto[]) => {
       const bridgePayload = sourcePhotos
-        .filter((item) => item.dataUrl?.startsWith("data:"))
-        .map((item) => ({
-          dataUrl: item.dataUrl!,
-          name: item.name,
-          mimeType: item.mimeType,
-        }));
+        .map((item) => {
+          const dataUrl = synchronousDragDataUrl(item);
+          if (!dataUrl) {
+            warmBlobDataUrl(item.blob);
+            return null;
+          }
+          return {
+            dataUrl,
+            name: item.name,
+            mimeType: item.mimeType,
+          };
+        })
+        .filter((item): item is { dataUrl: string; name: string; mimeType: string } => Boolean(item));
       const files = sourcePhotos
         .map((item) => {
           if (item.blob) return blobToFile(item.blob, item.name, item.mimeType);

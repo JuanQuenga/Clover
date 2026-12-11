@@ -2,13 +2,17 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createWorkspaceSync } from "./workspace-sync.ts";
 import { createWorkspaceStore } from "./workspace-store.ts";
 import { saveMobileScannerPhoto } from "../domain/mobile-scanner-results.ts";
+import { normalizeMobilePhoto } from "../domain/mobile-photo.ts";
 
 vi.mock("../domain/mobile-scanner-results.ts", () => ({
   clearMobileScannerResultsStore: vi.fn(async () => {}),
   deleteMobileScannerResults: vi.fn(async () => {}),
   listMobileScannerResultIds: vi.fn(async () => new Set()),
   listMobileScannerResults: vi.fn(async () => []),
-  saveMobileScannerPhoto: vi.fn(async () => {}),
+  saveMobileScannerPhoto: vi.fn(async (input) => {
+    const normalized = normalizeMobilePhoto(input);
+    return normalized ? { type: "photo", id: normalized.id, photo: normalized } : null;
+  }),
   saveMobileScannerScan: vi.fn(async () => {}),
 }));
 
@@ -125,4 +129,31 @@ test("photos hydrate a few at a time after scans, reporting progress before the 
   expect(onProgress).toHaveBeenCalled();
   expect(onProgress.mock.invocationCallOrder[0])
     .toBeLessThan(vi.mocked(saveMobileScannerPhoto).mock.invocationCallOrder.at(-1));
+});
+
+test("hydration reports a failure if saveMobileScannerPhoto returns null", async () => {
+  const chromeApi = {
+    storage: { local: {
+      get: vi.fn(async () => ({ "volt.cloudScanner.activeClerkSubject.v1": "account-a" })),
+      set: vi.fn(async () => {}),
+      remove: vi.fn(async () => {}),
+    } },
+    runtime: { sendMessage: vi.fn(async () => {}) },
+  };
+  vi.stubGlobal("chrome", chromeApi);
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => new Blob(["photo"], { type: "image/jpeg" }) })));
+  vi.mocked(saveMobileScannerPhoto).mockResolvedValueOnce(null);
+  const sync = createWorkspaceSync({
+    chromeApi,
+    getPhotoDownload: async () => ({ url: "https://example.test/photo", headers: {} }),
+  });
+  const createdAt = "2026-07-12T12:00:00.000Z";
+  await expect(sync.applySnapshot({
+    workspaceId: "account-a",
+    revision: 1,
+    batches: [{
+      id: "batch-a", deliveryState: "ready", createdAt, updatedAt: createdAt,
+      results: [{ id: "photo-bad", type: "photo", createdAt }],
+    }],
+  }, { subject: "account-a" })).rejects.toThrow("1 cloud result could not be downloaded.");
 });

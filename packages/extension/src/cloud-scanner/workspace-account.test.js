@@ -1,13 +1,17 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createWorkspaceSync } from "./workspace-sync.ts";
 import { clearMobileScannerResultsStore } from "../domain/mobile-scanner-results.ts";
+import { normalizeMobilePhoto } from "../domain/mobile-photo.ts";
 
 vi.mock("../domain/mobile-scanner-results.ts", () => ({
   clearMobileScannerResultsStore: vi.fn(async () => {}),
   deleteMobileScannerResults: vi.fn(async () => {}),
   listMobileScannerResultIds: vi.fn(async () => new Set()),
   listMobileScannerResults: vi.fn(async () => []),
-  saveMobileScannerPhoto: vi.fn(async () => {}),
+  saveMobileScannerPhoto: vi.fn(async (input) => {
+    const normalized = normalizeMobilePhoto(input);
+    return normalized ? { type: "photo", id: normalized.id, photo: normalized } : null;
+  }),
   saveMobileScannerScan: vi.fn(async () => {}),
 }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });

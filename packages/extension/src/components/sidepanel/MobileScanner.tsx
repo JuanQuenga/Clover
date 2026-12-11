@@ -100,6 +100,7 @@ function OwnedMobileScanner({ cloudWorkspace }: { cloudWorkspace: ReturnType<typ
     dragPhotos,
     dragPhotoBatch,
   } = useMobileScannerPhotoActions({
+    photos,
     selectedPhotoIds,
     selectedPhotos,
     setSelectedPhotoIds,

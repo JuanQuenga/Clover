@@ -79,22 +79,25 @@ export function normalizeImageFilename(filename: string, mimeType: string) {
 }
 
 export function normalizeMobilePhoto(photo: unknown): MobilePhoto | null {
-  if (
-    !photo ||
-    typeof photo !== "object" ||
-    typeof (photo as { dataUrl?: unknown }).dataUrl !== "string" ||
-    !(photo as { dataUrl: string }).dataUrl.startsWith("data:image/") ||
-    typeof (photo as { mimeType?: unknown }).mimeType !== "string"
-  ) {
+  if (!photo || typeof photo !== "object") {
     return null;
   }
 
   const source = photo as Partial<MobilePhoto>;
+  const hasValidDataUrl =
+    typeof source.dataUrl === "string" && source.dataUrl.startsWith("data:image/");
+  const hasBlob = typeof Blob !== "undefined" && source.blob instanceof Blob;
+  if ((!hasValidDataUrl && !hasBlob) || typeof source.mimeType !== "string") {
+    return null;
+  }
+
   const id =
     typeof source.id === "string" && source.id
       ? source.id
       : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const mimeType = normalizeImageMimeType(source.mimeType || "image/jpeg");
+  const mimeType = normalizeImageMimeType(
+    source.mimeType || (hasBlob ? source.blob!.type : "") || "image/jpeg",
+  );
 
   return {
     id,
@@ -108,9 +111,10 @@ export function normalizeMobilePhoto(photo: unknown): MobilePhoto | null {
         ? normalizeImageFilename(clampString(source.name, 120), mimeType)
         : `clover-photo-${id}.${extensionForMimeType(mimeType)}`,
     mimeType: clampString(mimeType, 64),
-    dataUrl: source.dataUrl,
+    ...(hasValidDataUrl ? { dataUrl: source.dataUrl } : {}),
+    ...(hasBlob ? { blob: source.blob } : {}),
     contributorId: typeof source.contributorId === "string" ? clampString(source.contributorId, 120) : undefined,
-    size: Math.max(0, toFiniteNumber(source.size, 0)),
+    size: Math.max(0, toFiniteNumber(source.size, hasBlob ? source.blob!.size : 0)),
     width: source.width ? Math.max(0, Math.floor(toFiniteNumber(source.width, 0))) : undefined,
     height: source.height ? Math.max(0, Math.floor(toFiniteNumber(source.height, 0))) : undefined,
     capturedAt:
