@@ -18,7 +18,13 @@ export type SnapshotBatch = {
   results: SnapshotResult[];
   deliveries: SnapshotDelivery[];
 };
-export type CompleteWorkspaceSnapshot = { workspaceId: string; revision: number; batches: SnapshotBatch[] };
+export type CompleteWorkspaceSnapshot = {
+  workspaceId: string;
+  revision: number;
+  seq?: number;
+  authoritative?: boolean;
+  batches: SnapshotBatch[];
+};
 export type SnapshotPageKind = "batches" | "results" | "deliveries";
 export type SnapshotPageArgs = { kind: SnapshotPageKind; cursor: string | null };
 type PageBoundary = { workspaceId: string; revision: number; continueCursor: string; isDone: boolean };
@@ -153,8 +159,11 @@ export type WorkspaceDeltaResult = SnapshotResult & {
   photoReady?: boolean;
   syncSeq: number;
 };
+export type WorkspaceDeltaStream = "batches" | "results";
 export type WorkspaceDeltaPageArgs = {
   sinceSeq: number | null;
+  stream?: WorkspaceDeltaStream;
+  cursor?: string | null;
   batchesCursor?: string | null;
   resultsCursor?: string | null;
   limit?: number;
@@ -178,6 +187,7 @@ function buildSnapshotFromMaps(
   revision: number,
   batchesMap: Map<string, Omit<SnapshotBatch, "results" | "deliveries">>,
   resultsMap: Map<string, SnapshotResult & { batchId: string }>,
+  options?: { seq?: number; authoritative?: boolean },
 ): CompleteWorkspaceSnapshot {
   let maxRevision = revision;
   const batches = new Map<string, SnapshotBatch>();
@@ -192,50 +202,107 @@ function buildSnapshotFromMaps(
   return {
     workspaceId,
     revision: maxRevision,
+    ...(options?.seq !== undefined ? { seq: options.seq } : {}),
+    ...(options?.authoritative !== undefined ? { authoritative: options.authoritative } : {}),
     batches: [...batches.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
   };
 }
 
+type StreamDrainResult<T> =
+  | { kind: "cleared" }
+  | { kind: "retry" }
+  | { kind: "reset" }
+  | { kind: "ok"; workspaceId: string; firstSeq: number; revision: number; items: T[] };
+
+async function drainDeltaStream(
+  fetchDelta: (args: WorkspaceDeltaPageArgs) => Promise<WorkspaceDeltaPage | null>,
+  stream: WorkspaceDeltaStream,
+  sinceSeq: number | null,
+  targetWorkspaceId: string | null,
+): Promise<StreamDrainResult<WorkspaceDeltaBatch | WorkspaceDeltaResult>> {
+  let cursor: string | null = null;
+  let workspaceId = targetWorkspaceId;
+  let firstSeq: number | null = null;
+  let revision = 0;
+  const items: Array<WorkspaceDeltaBatch | WorkspaceDeltaResult> = [];
+  const seen = new Set<string>();
+  while (true) {
+    const page = await fetchDelta({ sinceSeq, stream, cursor });
+    if (page === null) return { kind: "cleared" };
+    if (workspaceId !== null && page.workspaceId !== workspaceId) {
+      return { kind: "retry" };
+    }
+    workspaceId = page.workspaceId;
+    if (page.resetRequired) return { kind: "reset" };
+    // Use the FIRST page's seq as the conservative watermark so any row mutated
+    // while draining subsequent pages is picked up on the very next delta.
+    if (firstSeq === null) firstSeq = page.seq;
+    revision = Math.max(revision, page.revision);
+    if (stream === "batches") {
+      items.push(...page.batches);
+    } else {
+      items.push(...page.results);
+    }
+    if (page.isDone) {
+      return { kind: "ok", workspaceId, firstSeq: firstSeq ?? (sinceSeq ?? 0), revision, items };
+    }
+    const nextCursor = stream === "batches" ? page.batchesCursor : page.resultsCursor;
+    if (!nextCursor) {
+      return { kind: "ok", workspaceId, firstSeq: firstSeq ?? (sinceSeq ?? 0), revision, items };
+    }
+    if (seen.has(nextCursor)) throw new Error("Delta sync cursor did not advance");
+    seen.add(nextCursor);
+    cursor = nextCursor;
+  }
+}
+
 /**
  * Drains a full initial snapshot (sinceSeq === null) via workspaceDeltaPage
- * without reading unused `resultDeliveries` rows.
+ * using single-stream pagination (one .paginate() per Convex query call).
  */
 export async function fetchWorkspaceHeadDelta(
   fetchDelta: (args: WorkspaceDeltaPageArgs) => Promise<WorkspaceDeltaPage | null>,
 ): Promise<CompleteWorkspaceSnapshot | null> {
+  const [batchesOutcome, resultsOutcome] = await Promise.all([
+    drainDeltaStream(fetchDelta, "batches", null, null),
+    drainDeltaStream(fetchDelta, "results", null, null),
+  ]);
+  if (batchesOutcome.kind === "cleared" || resultsOutcome.kind === "cleared") return null;
+  if (batchesOutcome.kind !== "ok" || resultsOutcome.kind !== "ok") {
+    throw new Error("Workspace changed during pagination");
+  }
+  if (batchesOutcome.workspaceId !== resultsOutcome.workspaceId) {
+    throw new Error("Workspace changed during pagination");
+  }
   const batchesMap = new Map<string, Omit<SnapshotBatch, "results" | "deliveries">>();
   const resultsMap = new Map<string, SnapshotResult & { batchId: string }>();
-  let workspaceId: string | null = null;
-  let revision = 0;
-  let batchesCursor: string | null | undefined;
-  let resultsCursor: string | null | undefined;
-  const seen = new Set<string>();
-  while (true) {
-    const page = await fetchDelta({ sinceSeq: null, batchesCursor, resultsCursor });
-    if (page === null) return null;
-    if (workspaceId !== null && page.workspaceId !== workspaceId) {
-      throw new Error("Workspace changed during pagination");
-    }
-    workspaceId = page.workspaceId;
-    revision = Math.max(revision, page.revision, page.seq);
-    for (const { syncSeq: _syncSeq, ...batch } of page.batches) batchesMap.set(batch.id, batch);
-    for (const { syncSeq: _syncSeq, sourceDeviceId: _src, photoReady: _pr, ...result } of page.results) {
-      resultsMap.set(result.id, result);
-    }
-    if (page.isDone) return buildSnapshotFromMaps(workspaceId, revision, batchesMap, resultsMap);
-    const cursorKey = `${page.batchesCursor ?? ""}|${page.resultsCursor ?? ""}`;
-    if (seen.has(cursorKey)) throw new Error("Delta sync cursor did not advance");
-    seen.add(cursorKey);
-    batchesCursor = page.batchesCursor;
-    resultsCursor = page.resultsCursor;
+  for (const item of batchesOutcome.items as WorkspaceDeltaBatch[]) {
+    const { syncSeq: _syncSeq, ...batch } = item;
+    batchesMap.set(batch.id, batch);
   }
+  for (const item of resultsOutcome.items as WorkspaceDeltaResult[]) {
+    const { syncSeq: _syncSeq, sourceDeviceId: _src, photoReady: _pr, ...result } = item;
+    resultsMap.set(result.id, result);
+  }
+  const watermark = Math.min(batchesOutcome.firstSeq, resultsOutcome.firstSeq);
+  const revision = Math.max(batchesOutcome.revision, resultsOutcome.revision);
+  // One-shot fetches drain batches and results in separate queries; only mark
+  // authoritative when both streams observed the exact same server seq.
+  const atomic = batchesOutcome.firstSeq === resultsOutcome.firstSeq;
+  return buildSnapshotFromMaps(batchesOutcome.workspaceId, revision, batchesMap, resultsMap, {
+    seq: watermark,
+    authoritative: atomic,
+  });
 }
+
+const SYNC_RETRY_BASE_MS = 500;
+const SYNC_RETRY_MAX_MS = 30_000;
 
 /**
  * Holds a single 2-row reactive subscription on `workspaceSyncHead` instead of
  * keeping every snapshot page subscribed. Auth token refreshes (~50s) re-read
  * only the 2-row head, and new scans pull only the changed rows via `sinceSeq`
- * without cascading pagination cursors.
+ * using one paginated query per stream call.
  */
 export function subscribeWorkspaceHeadDelta(options: {
   subscribeHead: (
@@ -254,41 +321,74 @@ export function subscribeWorkspaceHeadDelta(options: {
   let resultsMap = new Map<string, SnapshotResult & { batchId: string }>();
   let latestHead: WorkspaceSyncHead | null | undefined = undefined;
   let pulling = false;
+  let consecutiveFailures = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearRetryTimer() {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
+
+  function scheduleBackoffRetry() {
+    if (!active || retryTimer !== null) return;
+    const baseDelay = Math.min(SYNC_RETRY_MAX_MS, SYNC_RETRY_BASE_MS * 2 ** Math.min(consecutiveFailures, 6));
+    const jitter = Math.floor(Math.random() * Math.min(250, baseDelay / 4));
+    consecutiveFailures += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (active) void syncLoop();
+    }, baseDelay + jitter);
+  }
 
   async function drain(initial: boolean, targetWorkspaceId: string, sinceSeq: number | null) {
+    const [batchesOutcome, resultsOutcome] = await Promise.all([
+      drainDeltaStream(options.fetchDelta, "batches", sinceSeq, targetWorkspaceId),
+      drainDeltaStream(options.fetchDelta, "results", sinceSeq, targetWorkspaceId),
+    ]);
+    if (!active) return null;
+    if (batchesOutcome.kind === "cleared" || resultsOutcome.kind === "cleared") {
+      return { cleared: true as const };
+    }
+    if (batchesOutcome.kind === "reset" || resultsOutcome.kind === "reset") {
+      return { reset: true as const };
+    }
+    if (batchesOutcome.kind === "retry" || resultsOutcome.kind === "retry") {
+      return { retry: true as const };
+    }
     const nextBatches = initial ? new Map<string, Omit<SnapshotBatch, "results" | "deliveries">>() : batchesMap;
     const nextResults = initial ? new Map<string, SnapshotResult & { batchId: string }>() : resultsMap;
-    let batchesCursor: string | null | undefined;
-    let resultsCursor: string | null | undefined;
-    let pulledSeq = sinceSeq ?? 0;
-    let pulledRevision = revision;
-    const seen = new Set<string>();
-    while (true) {
-      const page = await options.fetchDelta({ sinceSeq, batchesCursor, resultsCursor });
-      if (!active) return null;
-      if (page === null) return { cleared: true as const };
-      if (page.workspaceId !== targetWorkspaceId) return { retry: true as const };
-      if (page.resetRequired) return { reset: true as const };
-      pulledSeq = Math.max(pulledSeq, page.seq);
-      pulledRevision = Math.max(pulledRevision, page.revision, page.seq);
-      for (const { syncSeq: _syncSeq, ...batch } of page.batches) nextBatches.set(batch.id, batch);
-      for (const { syncSeq: _syncSeq, sourceDeviceId: _src, photoReady: _pr, ...result } of page.results) {
-        nextResults.set(result.id, result);
-      }
-      if (page.isDone) {
-        return { cleared: false as const, reset: false as const, retry: false as const, batches: nextBatches, results: nextResults, seq: pulledSeq, revision: pulledRevision };
-      }
-      const cursorKey = `${page.batchesCursor ?? ""}|${page.resultsCursor ?? ""}`;
-      if (seen.has(cursorKey)) throw new Error("Delta sync cursor did not advance");
-      seen.add(cursorKey);
-      batchesCursor = page.batchesCursor;
-      resultsCursor = page.resultsCursor;
+    for (const item of batchesOutcome.items as WorkspaceDeltaBatch[]) {
+      const { syncSeq: _syncSeq, ...batch } = item;
+      if (batch.deliveryState === "deleted") nextBatches.delete(batch.id);
+      else nextBatches.set(batch.id, batch);
     }
+    for (const item of resultsOutcome.items as WorkspaceDeltaResult[]) {
+      const { syncSeq: _syncSeq, sourceDeviceId: _src, photoReady: _pr, ...result } = item;
+      nextResults.set(result.id, result);
+    }
+    // Conservative watermark: min of both streams' first-page seq guarantees any
+    // concurrent batch/result mutation mid-pagination is caught on the next delta.
+    const pulledSeq = Math.min(batchesOutcome.firstSeq, resultsOutcome.firstSeq);
+    const pulledRevision = Math.max(revision, batchesOutcome.revision, resultsOutcome.revision);
+    return {
+      cleared: false as const,
+      reset: false as const,
+      retry: false as const,
+      batches: nextBatches,
+      results: nextResults,
+      seq: pulledSeq,
+      revision: pulledRevision,
+      streamsAligned: batchesOutcome.firstSeq === resultsOutcome.firstSeq,
+    };
   }
 
   async function syncLoop() {
     if (pulling) return;
+    clearRetryTimer();
     pulling = true;
+    let shouldBackoff = false;
     try {
       while (active) {
         const head = latestHead;
@@ -300,6 +400,7 @@ export function subscribeWorkspaceHeadDelta(options: {
           revision = 0;
           batchesMap = new Map();
           resultsMap = new Map();
+          consecutiveFailures = 0;
           if (hadState || latestHead === null) {
             options.onSnapshot(null);
           }
@@ -307,7 +408,10 @@ export function subscribeWorkspaceHeadDelta(options: {
         }
         const switched = workspaceId !== head.workspaceId;
         const needsReset = switched || localSeq === null || head.minAvailableSeq > localSeq;
-        if (!needsReset && localSeq !== null && head.seq <= localSeq) break;
+        if (!needsReset && localSeq !== null && head.seq <= localSeq) {
+          consecutiveFailures = 0;
+          break;
+        }
         const sinceSeq = needsReset ? null : localSeq;
         const outcome = await drain(needsReset, head.workspaceId, sinceSeq);
         if (!active || outcome === null) break;
@@ -316,31 +420,50 @@ export function subscribeWorkspaceHeadDelta(options: {
           localSeq = null;
           batchesMap = new Map();
           resultsMap = new Map();
+          consecutiveFailures = 0;
           options.onSnapshot(null);
-          continue;
+          break;
         }
-        if ("retry" in outcome && outcome.retry) continue;
+        if ("retry" in outcome && outcome.retry) {
+          shouldBackoff = true;
+          break;
+        }
         if ("reset" in outcome && outcome.reset) {
           localSeq = null;
           continue;
         }
+        const madeProgress = needsReset || localSeq === null || outcome.seq > localSeq;
         workspaceId = head.workspaceId;
         localSeq = outcome.seq;
         revision = outcome.revision;
         batchesMap = outcome.batches;
         resultsMap = outcome.results;
-        options.onSnapshot(buildSnapshotFromMaps(workspaceId, revision, batchesMap, resultsMap));
+        if (madeProgress) {
+          consecutiveFailures = 0;
+        } else {
+          // Head is ahead of a lagging delta query: back off instead of spinning.
+          shouldBackoff = true;
+        }
+        options.onSnapshot(buildSnapshotFromMaps(workspaceId, revision, batchesMap, resultsMap, {
+          seq: localSeq,
+          authoritative: outcome.streamsAligned && (latestHead?.seq ?? localSeq) <= localSeq,
+        }));
+        if (shouldBackoff) break;
       }
     } catch (error) {
+      shouldBackoff = true;
       if (active) options.onError(error);
     } finally {
       pulling = false;
-      if (
-        active
-        && latestHead
-        && (workspaceId !== latestHead.workspaceId || localSeq === null || latestHead.seq > localSeq || latestHead.minAvailableSeq > localSeq)
-      ) {
-        void syncLoop();
+      if (active) {
+        if (shouldBackoff) {
+          scheduleBackoffRetry();
+        } else if (
+          latestHead
+          && (workspaceId !== latestHead.workspaceId || localSeq === null || latestHead.seq > localSeq || latestHead.minAvailableSeq > localSeq)
+        ) {
+          void syncLoop();
+        }
       }
     }
   }
@@ -350,6 +473,8 @@ export function subscribeWorkspaceHeadDelta(options: {
     (head) => {
       if (!active) return;
       latestHead = head;
+      consecutiveFailures = 0;
+      clearRetryTimer();
       if (head === null) {
         if (!emittedNull || workspaceId !== null) {
           emittedNull = true;
@@ -366,6 +491,7 @@ export function subscribeWorkspaceHeadDelta(options: {
   );
   return () => {
     active = false;
+    clearRetryTimer();
     stop();
   };
 }

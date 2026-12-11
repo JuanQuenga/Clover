@@ -216,6 +216,7 @@ export const sweepRetention = internalMutation({
       .take(SWEEP_BATCH);
     const policy = accountPolicy().workspace;
     let expired = 0;
+    const syncSeqByWorkspace = new Map<Id<"workspaces">, number>();
     for (const result of results) {
       if (!result.storageManaged || result.deletedAt !== undefined) {
         await ctx.db.patch(result._id, { retentionCheckAt: undefined });
@@ -240,7 +241,11 @@ export const sweepRetention = internalMutation({
         });
         continue;
       }
-      const syncSeq = await bumpWorkspaceSyncSeq(ctx, workspace._id);
+      let syncSeq = syncSeqByWorkspace.get(workspace._id);
+      if (syncSeq === undefined) {
+        syncSeq = await bumpWorkspaceSyncSeq(ctx, workspace._id);
+        syncSeqByWorkspace.set(workspace._id, syncSeq);
+      }
       await ctx.db.patch(result._id, {
         deletedAt: now,
         expiresAt: deadline,

@@ -285,7 +285,6 @@ export const updatePresenceHandler = async (ctx: MutationCtx, args: ObjectType<t
     };
     if (existing) await ctx.db.patch(existing._id, value);
     else await ctx.db.insert("workspacePresence", value);
-    await ctx.db.patch(device._id, { lastSeenAt: now });
     return { expiresAt: now + ttlMs };
   };
 

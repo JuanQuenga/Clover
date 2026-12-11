@@ -160,6 +160,20 @@ export const writeFrontInventoryCache = internalMutation({
   },
 });
 
+export const touchFrontInventoryCache = internalMutation({
+  args: { shop: v.string(), syncedAt: v.number(), canWrite: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const existing = await ctx.db.query("shopifyFrontInventoryCache")
+      .withIndex("by_shop", (q) => q.eq("shop", args.shop))
+      .unique();
+    if (existing) {
+      await ctx.db.patch(existing._id, { syncedAt: args.syncedAt, canWrite: args.canWrite });
+    }
+    return null;
+  },
+});
+
 export const patchFrontInventoryItem = internalMutation({
   args: { shop: v.string(), variantId: v.string(), sku: v.string(), locationCode: v.string() },
   returns: v.null(),

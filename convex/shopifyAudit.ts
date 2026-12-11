@@ -116,7 +116,7 @@ export const productDetails = action({
   },
 });
 const FRONT_CACHE_HOT_MS = 15_000;
-const FRONT_CACHE_FULL_TTL_MS = 6 * 60 * 60 * 1000;
+const FRONT_CACHE_FULL_TTL_MS = 60 * 60 * 1000;
 const FRONT_DELTA_OVERLAP_MS = 60_000;
 
 type StoredFrontCache = {
@@ -131,6 +131,11 @@ type StoredFrontCache = {
 
 const readFrontCache = makeFunctionReference<"query", { shop: string }, StoredFrontCache | null>("shopifyStore:readFrontInventoryCache");
 const writeFrontCache = makeFunctionReference<"mutation", StoredFrontCache, null>("shopifyStore:writeFrontInventoryCache");
+const touchFrontCache = makeFunctionReference<
+  "mutation",
+  { shop: string; syncedAt: number; canWrite: boolean },
+  null
+>("shopifyStore:touchFrontInventoryCache");
 const patchFrontCacheItem = makeFunctionReference<
   "mutation",
   { shop: string; variantId: string; sku: string; locationCode: string },
@@ -179,6 +184,16 @@ export const listFrontInventory = action({
         const sinceIso = new Date(Math.max(0, cached.syncedAt - FRONT_DELTA_OVERLAP_MS)).toISOString();
         const delta = await fetchFrontInventoryDelta(shop, access, sinceIso);
         if (!delta.truncated) {
+          if (delta.touchedProductIds.length === 0 && delta.items.length === 0) {
+            await ctx.runMutation(touchFrontCache, { shop, syncedAt: now, canWrite: delta.canWrite });
+            return {
+              shop,
+              items: cachedItems.filter((item) => !hidden.has(item.id)),
+              truncated: cached.truncated,
+              scannedProducts: cached.scannedProducts,
+              canWrite: delta.canWrite,
+            };
+          }
           const touched = new Set(delta.touchedProductIds);
           const merged = [
             ...cachedItems.filter((item) => !touched.has(item.id)),

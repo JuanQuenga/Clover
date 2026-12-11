@@ -219,11 +219,10 @@ async function runDeltaSync(
   workspace: Doc<"workspaces">,
   options: {
     sinceSeq: number | null;
-    batchesCursor?: string | null;
-    resultsCursor?: string | null;
+    stream: "batches" | "results";
+    cursor?: string | null;
     limit?: number;
     includeDeletedOnInitial?: boolean;
-    includeBatches?: boolean;
   },
 ) {
   const state = await readSyncState(ctx, workspace._id);
@@ -238,8 +237,7 @@ async function runDeltaSync(
   // Fast-path no-op: nothing changed since client's watermark.
   if (
     options.sinceSeq !== null
-    && !options.batchesCursor
-    && !options.resultsCursor
+    && !options.cursor
     && options.sinceSeq >= state.seq
   ) {
     return {
@@ -268,19 +266,17 @@ async function runDeltaSync(
     };
   }
 
-  const includeBatches = options.includeBatches !== false;
+  // Convex allows at most one .paginate() call per query function invocation.
+  // Callers paginate "batches" and "results" in separate single-stream calls.
   const isDelta = options.sinceSeq !== null;
-  const isFirstPage = !options.batchesCursor && !options.resultsCursor;
   const paginationDefaults = {
     numItems: limit,
     maximumRowsRead: limit,
     maximumBytesRead: DELTA_PAGE_READ_BYTES,
   };
 
-  let batches: Array<ReturnType<typeof serializeBatch>> = [];
-  let nextBatchesCursor: string | null = null;
-  if (includeBatches && (isFirstPage || Boolean(options.batchesCursor))) {
-    const rawBatchCursor = decodeDeltaCursor(options.batchesCursor, workspace._id, "batches");
+  if (options.stream === "batches") {
+    const rawBatchCursor = decodeDeltaCursor(options.cursor, workspace._id, "batches");
     const batchPage = isDelta
       ? await ctx.db
           .query("resultBatches")
@@ -294,52 +290,58 @@ async function runDeltaSync(
           .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspace._id))
           .order("desc")
           .paginate({ ...paginationDefaults, cursor: rawBatchCursor });
-    batches = batchPage.page.map(serializeBatch);
-    nextBatchesCursor = batchPage.isDone
+    const nextBatchesCursor = batchPage.isDone
       ? null
       : encodeDeltaCursor(workspace._id, "batches", batchPage.continueCursor);
+    return {
+      ...base,
+      unchanged: false,
+      resetRequired: false,
+      batches: batchPage.page.map(serializeBatch),
+      results: [],
+      batchesCursor: nextBatchesCursor,
+      resultsCursor: null,
+      isDone: nextBatchesCursor === null,
+    };
   }
 
-  let results: Array<ReturnType<typeof serializeResult>> = [];
-  let nextResultsCursor: string | null = null;
-  if (isFirstPage || Boolean(options.resultsCursor)) {
-    const rawResultCursor = decodeDeltaCursor(options.resultsCursor, workspace._id, "results");
-    const resultPage = isDelta
-      ? await ctx.db
-          .query("scanResults")
-          .withIndex("by_workspaceId_and_syncSeq", (q) =>
-            q.eq("workspaceId", workspace._id).gt("syncSeq", options.sinceSeq as number),
-          )
-          .order("asc")
-          .paginate({ ...paginationDefaults, cursor: rawResultCursor })
-      : await ctx.db
-          .query("scanResults")
-          .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspace._id))
-          .order("desc")
-          .paginate({ ...paginationDefaults, cursor: rawResultCursor });
-    const rows = !isDelta && options.includeDeletedOnInitial === false
-      ? resultPage.page.filter((row) => row.deletedAt === undefined)
-      : resultPage.page;
-    results = rows.map(serializeResult);
-    nextResultsCursor = resultPage.isDone
-      ? null
-      : encodeDeltaCursor(workspace._id, "results", resultPage.continueCursor);
-  }
+  const rawResultCursor = decodeDeltaCursor(options.cursor, workspace._id, "results");
+  const resultPage = isDelta
+    ? await ctx.db
+        .query("scanResults")
+        .withIndex("by_workspaceId_and_syncSeq", (q) =>
+          q.eq("workspaceId", workspace._id).gt("syncSeq", options.sinceSeq as number),
+        )
+        .order("asc")
+        .paginate({ ...paginationDefaults, cursor: rawResultCursor })
+    : await ctx.db
+        .query("scanResults")
+        .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspace._id))
+        .order("desc")
+        .paginate({ ...paginationDefaults, cursor: rawResultCursor });
+  const rows = !isDelta && options.includeDeletedOnInitial === false
+    ? resultPage.page.filter((row) => row.deletedAt === undefined)
+    : resultPage.page;
+  const nextResultsCursor = resultPage.isDone
+    ? null
+    : encodeDeltaCursor(workspace._id, "results", resultPage.continueCursor);
 
   return {
     ...base,
     unchanged: false,
     resetRequired: false,
-    batches,
-    results,
-    batchesCursor: nextBatchesCursor,
+    batches: [],
+    results: rows.map(serializeResult),
+    batchesCursor: null,
     resultsCursor: nextResultsCursor,
-    isDone: nextBatchesCursor === null && nextResultsCursor === null,
+    isDone: nextResultsCursor === null,
   };
 }
 
 export const workspaceDeltaPageArgs = {
   sinceSeq: v.union(v.number(), v.null()),
+  stream: v.optional(v.union(v.literal("batches"), v.literal("results"))),
+  cursor: v.optional(v.union(v.string(), v.null())),
   batchesCursor: v.optional(v.union(v.string(), v.null())),
   resultsCursor: v.optional(v.union(v.string(), v.null())),
   limit: v.optional(v.number()),
@@ -351,18 +353,20 @@ export async function workspaceDeltaPageHandler(
 ) {
   const workspace = await authenticatedWorkspaceOrNull(ctx);
   if (!workspace) {
-    if (args.batchesCursor || args.resultsCursor) {
+    if (args.cursor || args.batchesCursor || args.resultsCursor) {
       throw new ConvexError("Workspace changed during sync");
     }
     return null;
   }
+  const stream: "batches" | "results" =
+    args.stream ?? (args.batchesCursor ? "batches" : "results");
+  const cursor = args.cursor ?? (stream === "batches" ? args.batchesCursor : args.resultsCursor);
   return runDeltaSync(ctx, workspace, {
     sinceSeq: args.sinceSeq,
-    batchesCursor: args.batchesCursor,
-    resultsCursor: args.resultsCursor,
+    stream,
+    cursor,
     limit: args.limit,
     includeDeletedOnInitial: true,
-    includeBatches: true,
   });
 }
 
@@ -380,10 +384,9 @@ export async function mobileWorkspaceSyncHandler(
   const { workspace } = await requireDevicePrincipal(ctx, args);
   return runDeltaSync(ctx, workspace, {
     sinceSeq: args.sinceSeq,
-    batchesCursor: null,
-    resultsCursor: args.cursor ?? undefined,
+    stream: "results",
+    cursor: args.cursor ?? undefined,
     limit: args.limit,
     includeDeletedOnInitial: false,
-    includeBatches: false,
   });
 }

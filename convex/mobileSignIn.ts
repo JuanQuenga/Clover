@@ -253,6 +253,11 @@ export const sweep = internalMutation({
       await ctx.db.delete(request._id);
       deleted += 1;
     }
+    // Self-reschedule when either page hits the cap so heavy traffic drains
+    // completely even with the hourly cron safety-net cadence.
+    if (expiring.length === 200 || (stale.length === 200 && deleted > 0)) {
+      await ctx.scheduler.runAfter(0, internal.mobileSignIn.sweep, {});
+    }
     return { expired: expiring.length, deleted };
   },
 });

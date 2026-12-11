@@ -90,21 +90,70 @@ describe("workspaceSyncState head+delta sync and atomic capture", () => {
     const pending = await alice.query(pendingCursorDeliveries, { installationId: "delta-chrome" });
     expect(pending.map((d) => d.deliveryId)).toEqual(["del-live-1"]);
 
-    // Delta pull transfers ONLY the 1 new batch + 1 new result instead of all 301 results!
-    const delta = await alice.query(api.cloudWorkspace.workspaceDeltaPage, { sinceSeq: seqBefore });
-    expect(delta).not.toBeNull();
-    expect(delta!.unchanged).toBe(false);
-    expect(delta!.batches).toHaveLength(1);
-    expect(delta!.results).toHaveLength(1);
-    expect(delta!.results[0].id).toBe("res-live-1");
-    const deltaBytes = new TextEncoder().encode(JSON.stringify(delta)).byteLength;
+    // Delta pull transfers ONLY the 1 new batch + 1 new result in separate single-stream calls
+    // (one .paginate() per Convex query call) instead of all 301 results!
+    const deltaBatches = await alice.query(api.cloudWorkspace.workspaceDeltaPage, {
+      sinceSeq: seqBefore,
+      stream: "batches",
+    });
+    const deltaResults = await alice.query(api.cloudWorkspace.workspaceDeltaPage, {
+      sinceSeq: seqBefore,
+      stream: "results",
+    });
+    expect(deltaBatches).not.toBeNull();
+    expect(deltaResults).not.toBeNull();
+    expect(deltaBatches!.unchanged).toBe(false);
+    expect(deltaBatches!.batches).toHaveLength(1);
+    expect(deltaBatches!.results).toHaveLength(0);
+    expect(deltaResults!.batches).toHaveLength(0);
+    expect(deltaResults!.results).toHaveLength(1);
+    expect(deltaResults!.results[0].id).toBe("res-live-1");
+    const deltaBytes = new TextEncoder().encode(JSON.stringify({ deltaBatches, deltaResults })).byteLength;
     expect(legacyRefreshBytes / deltaBytes).toBeGreaterThan(50);
 
     // Subsequent poll with current seq hits the 3-read unchanged fast-path!
-    const unchanged = await alice.query(api.cloudWorkspace.workspaceDeltaPage, { sinceSeq: delta!.seq });
+    const unchanged = await alice.query(api.cloudWorkspace.workspaceDeltaPage, {
+      sinceSeq: deltaResults!.seq,
+      stream: "results",
+    });
     expect(unchanged?.unchanged).toBe(true);
     expect(unchanged?.batches).toHaveLength(0);
     expect(unchanged?.results).toHaveLength(0);
+  });
+
+  test("dictation drafts expire automatically on schedule without Date.now() in live queries", async () => {
+    const { vi } = await import("vitest");
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      const alice = t.withIdentity({ subject: "dictation-expiry-owner" });
+      const phone = await alice.mutation(bootstrapMobileDevice, {
+        installationId: "dict-phone",
+        label: "iPhone",
+      });
+      await alice.mutation(registerComputer, {
+        installationId: "dict-chrome",
+        label: "Chrome",
+        capabilities: ["cursor-insertion"],
+      });
+      await t.mutation(api.cloudWorkspace.updateDictationDraft, {
+        deviceId: phone.deviceId,
+        deviceSecret: phone.deviceSecret,
+        draftId: "draft-1",
+        targetDeviceId: "dict-chrome",
+        text: "hello world",
+      });
+      expect(
+        await alice.query(api.cloudWorkspace.liveDictationDraftsForComputer, { installationId: "dict-chrome" }),
+      ).toHaveLength(1);
+      vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(
+        await alice.query(api.cloudWorkspace.liveDictationDraftsForComputer, { installationId: "dict-chrome" }),
+      ).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("mobile device syncs across devices, deletes/restores remotely, and re-sends another device's scan", async () => {
