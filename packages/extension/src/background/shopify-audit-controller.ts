@@ -170,10 +170,15 @@ export function createShopifyAuditController({
       const first = result.products.slice(0, AUDIT_TAB_LIMIT);
       const tabIds: number[] = [];
       try {
-        const created = await Promise.all(
+        const settled = await Promise.allSettled(
           first.map((product, index) => openTab(product, targetWindow, index === 0)),
         );
-        tabIds.push(...created);
+        let firstRejection: unknown = null;
+        for (const outcome of settled) {
+          if (outcome.status === "fulfilled") tabIds.push(outcome.value);
+          else if (firstRejection === null) firstRejection = outcome.reason;
+        }
+        if (firstRejection !== null) throw firstRejection;
         if (tabIds.length === 0) return { shop: result.shop, date: result.date, count: 0, opened: 0, resumed: false };
         const groupId = await chromeApi.tabs.group({ tabIds: tabIds as [number, ...number[]] });
         await chromeApi.tabGroups.update(groupId, { title: `Shopify audit · ${result.date}`, color: "blue", collapsed: false });

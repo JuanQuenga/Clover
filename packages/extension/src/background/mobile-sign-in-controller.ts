@@ -80,7 +80,12 @@ export function createMobileSignInController(options: ControllerOptions) {
       badgeActive = true;
       await chromeApi.action?.setBadgeBackgroundColor?.({ color: "#15803d" }).catch(() => undefined);
       await chromeApi.action?.setBadgeText?.({ text: "QR" }).catch(() => undefined);
-    } else if (badgeActive) {
+      return;
+    }
+    const currentText = !badgeActive
+      ? await chromeApi.action?.getBadgeText?.({}).catch(() => "")
+      : "QR";
+    if (badgeActive || currentText === "QR") {
       badgeActive = false;
       await chromeApi.action?.setBadgeText?.({ text: "" }).catch(() => undefined);
     }

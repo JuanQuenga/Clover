@@ -149,7 +149,11 @@ export function createScannerOffscreenController({
   async function sendScannerOffscreenMessage<TResponse = unknown>(message: unknown): Promise<TResponse> {
     if (knownReady) {
       try {
-        return await chromeApi.runtime.sendMessage(message);
+        const response = await chromeApi.runtime.sendMessage(message);
+        if (response !== undefined) return response;
+        // When another extension page is open but the offscreen document died,
+        // sendMessage resolves `undefined` rather than rejecting.
+        knownReady = false;
       } catch {
         // Offscreen document may have been evicted by Chrome; re-ensure and retry once.
         knownReady = false;

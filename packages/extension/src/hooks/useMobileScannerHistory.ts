@@ -3,7 +3,9 @@ import {
   deleteMobileScannerResults,
   listMobileScannerResults,
   MOBILE_SCANNER_DELETE_UNDO_WINDOW_MS,
+  pruneUnusedPhotoBlobUrls,
   purgeExpiredMobileScannerDeletedResults,
+  releaseAllPhotoBlobUrls,
   restoreMobileScannerResults,
 } from "../domain/mobile-scanner-results";
 import {
@@ -126,11 +128,23 @@ export function useMobileScannerHistory({
   useEffect(() => {
     return () => {
       if (deletedSnapshot?.timer) window.clearTimeout(deletedSnapshot.timer);
-      photos.forEach((photo) => {
-        if (photo.dataUrl?.startsWith("blob:")) URL.revokeObjectURL(photo.dataUrl);
-      });
     };
-  }, [deletedSnapshot, photos]);
+  }, [deletedSnapshot]);
+
+  useEffect(() => {
+    const keepIds = new Set<string>();
+    for (const photo of photos) keepIds.add(photo.id);
+    for (const result of deletedSnapshot?.results ?? []) {
+      if (result.type === "photo") keepIds.add(result.id);
+    }
+    pruneUnusedPhotoBlobUrls(keepIds);
+  }, [photos, deletedSnapshot]);
+
+  useEffect(() => {
+    return () => {
+      releaseAllPhotoBlobUrls();
+    };
+  }, []);
 
   return {
     results,

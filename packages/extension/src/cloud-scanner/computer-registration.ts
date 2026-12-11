@@ -31,23 +31,32 @@ export type ComputerRegistrationClient = {
   ) => Promise<ComputerRegistration>;
 };
 
+type StoredComputerRegistration = ComputerRegistration & {
+  accountSubject?: string | null;
+};
+
+export async function clearComputerRegistrationCache(): Promise<void> {
+  await storageLocal.remove([COMPUTER_REGISTRATION_KEY]).catch(() => undefined);
+}
+
 /**
  * Writes this computer's presence row so the phone can list it as online.
  *
- * The registration is keyed by the install id rather than by the calling
- * context, and skips redundant Convex mutations when another extension context
- * (offscreen vs sidepanel) already refreshed the lease recently.
+ * The registration is keyed by install id + account subject so switching
+ * accounts immediately registers under the new workspace while same-account
+ * contexts (offscreen vs sidepanel) skip redundant Convex mutations.
  */
 export async function registerComputer(
   client: ComputerRegistrationClient,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; subject?: string | null } = {},
 ): Promise<ComputerRegistration> {
   const identity = await getMobileScannerExtensionIdentity();
-  if (!options.force) {
+  if (!options.force && typeof options.subject === "string" && options.subject.length > 0) {
     const stored = await storageLocal.get([COMPUTER_REGISTRATION_KEY]).catch(() => undefined);
-    const cached = stored?.[COMPUTER_REGISTRATION_KEY] as Partial<ComputerRegistration> | undefined;
+    const cached = stored?.[COMPUTER_REGISTRATION_KEY] as Partial<StoredComputerRegistration> | undefined;
     if (
       cached
+      && cached.accountSubject === options.subject
       && cached.deviceId === identity.installId
       && typeof cached.expiresAt === "number"
       && cached.expiresAt - Date.now() > COMPUTER_REGISTRATION_DEDUPE_MARGIN_MS
@@ -61,6 +70,8 @@ export async function registerComputer(
     capabilities: COMPUTER_CAPABILITIES,
     ttlMs: COMPUTER_REGISTRATION_TTL_MS,
   });
-  await storageLocal.set({ [COMPUTER_REGISTRATION_KEY]: registration });
+  const storedRecord: StoredComputerRegistration =
+    options.subject !== undefined ? { ...registration, accountSubject: options.subject } : registration;
+  await storageLocal.set({ [COMPUTER_REGISTRATION_KEY]: storedRecord });
   return registration;
 }

@@ -10,7 +10,11 @@ import { getMobileScannerExtensionIdentity } from "../domain/mobile-scanner-iden
 import { EXTENSION_SCANNER_SIGNAL_URL } from "../domain/mobile-scanner-signal-url";
 import type { ShopifyProductDetails } from "../domain/shopify-audit";
 import type { FrontInventory } from "../domain/front-of-store";
-import { COMPUTER_REGISTRATION_INTERVAL_MS, registerComputer } from "../cloud-scanner/computer-registration";
+import {
+  clearComputerRegistrationCache,
+  COMPUTER_REGISTRATION_INTERVAL_MS,
+  registerComputer,
+} from "../cloud-scanner/computer-registration";
 import { createComputerRegistrationHeartbeat } from "../cloud-scanner/computer-registration-heartbeat";
 
 type ExtensionSettingsRecord = {
@@ -261,24 +265,27 @@ export class CloudWorkspaceSubscriptions {
   // assigned an account epoch, while the Convex client is still confirming
   // the token (or stuck in noAuth from a check made before sign-in), or
   // inside the signed-out recheck window. Wait briefly for it instead.
-  private async requireSignedIn(message: string): Promise<string> {
+  private async requireSignedIn(message: string, options: { fresh?: boolean } = {}): Promise<string> {
     const deadline = Date.now() + SIGN_IN_SETTLE_MS;
     lastSignedOutAt = 0;
-    // Fast path: when Clerk's cached session already matches the authenticated
-    // Convex client, avoid a live Clerk round trip and full reconcile pass.
-    const cached = await resolveClerkAuth(false);
-    if (cached.status === "signed-in") {
-      const cachedSubject = clerkSubjectFromToken(cached.token);
-      if (cachedSubject && this.clientAuthSubject() === cachedSubject) {
-        return cachedSubject;
+    // Fast path for read-only calls: when Clerk's cached session already matches
+    // the authenticated Convex client, avoid a live Clerk round trip. Mutating
+    // callers pass `fresh: true` to force a live verification first.
+    if (!options.fresh) {
+      const cached = await resolveClerkAuth(false);
+      if (cached.status === "signed-in") {
+        const cachedSubject = clerkSubjectFromToken(cached.token);
+        if (cachedSubject && this.clientAuthSubject() === cachedSubject) {
+          return cachedSubject;
+        }
+      } else if (cached.status === "signed-out") {
+        throw new Error(message);
       }
-    } else if (cached.status === "signed-out") {
-      throw new Error(message);
     }
     let armed = false;
     for (;;) {
       await this.reconcileAuthentication();
-      const auth = await resolveClerkAuth(false);
+      const auth = await resolveClerkAuth(options.fresh === true);
       if (auth.status === "signed-out") throw new Error(message);
       const subject = auth.status === "signed-in" ? clerkSubjectFromToken(auth.token) : null;
       if (subject && this.clientAuthSubject() === subject) return subject;
@@ -332,11 +339,12 @@ export class CloudWorkspaceSubscriptions {
     this.computerRegistrationHeartbeat?.stop();
     this.computerRegistrationHeartbeat = null;
     this.installationId = null;
+    void clearComputerRegistrationCache();
   }
 
   private async registerComputer() {
-    if (!this.installationId) throw new Error("Cloud workspace is not signed in.");
-    return await registerComputer(this.client);
+    if (!this.installationId || !this.clerkSubject) throw new Error("Cloud workspace is not signed in.");
+    return await registerComputer(this.client, { subject: this.clerkSubject });
   }
 
   private startComputerRegistration() {
@@ -604,12 +612,12 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async startShopifyConnection(shop: string) {
-    await this.requireSignedIn("Sign in to Clover before connecting Shopify.");
+    await this.requireSignedIn("Sign in to Clover before connecting Shopify.", { fresh: true });
     return this.client.action(shopifyStartConnectReference, { shop });
   }
 
   async disconnectShopify(shop?: string) {
-    await this.requireSignedIn("Sign in to Clover before disconnecting Shopify.");
+    await this.requireSignedIn("Sign in to Clover before disconnecting Shopify.", { fresh: true });
     return this.client.mutation(shopifyDisconnectReference, forShop(shop));
   }
 
@@ -634,7 +642,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async setShopifyFrontLocation(productId: string, variantId: string, locationCode: string, shop?: string) {
-    await this.requireSignedIn("Sign in to Clover before updating shelf locations.");
+    await this.requireSignedIn("Sign in to Clover before updating shelf locations.", { fresh: true });
     return this.client.action(shopifySetFrontLocationReference, { productId, variantId, locationCode, ...forShop(shop) });
   }
 
@@ -644,7 +652,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async setShopifyProductHidden(productId: string, title: string, hidden: boolean, shop?: string) {
-    await this.requireSignedIn("Sign in to Clover before managing Shopify.");
+    await this.requireSignedIn("Sign in to Clover before managing Shopify.", { fresh: true });
     return this.client.mutation(shopifySetProductHiddenReference, { productId, title, hidden, ...forShop(shop) });
   }
 
@@ -654,7 +662,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async setRetailPref(shop: string, field: "layout" | "locations", value: string, editedAt: number, live: boolean) {
-    await this.requireSignedIn("Sign in to Clover to sync Retail.");
+    await this.requireSignedIn("Sign in to Clover to sync Retail.", { fresh: true });
     return this.client.mutation(setRetailPrefReference, { shop, field, value, editedAt, live });
   }
 
@@ -668,7 +676,7 @@ export class CloudWorkspaceSubscriptions {
 
   // `account`: the account the edit was made under; it's only saved to that account.
   async setBrandPref(value: string, editedAt: number, live: boolean, account?: string) {
-    const current = await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.");
+    const current = await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.", { fresh: true });
     if (account !== undefined && account !== current) throw new Error("Clover account changed.");
     return { account: current, synced: await this.client.mutation(setBrandPrefReference, { value, editedAt, live }) };
   }
@@ -678,9 +686,9 @@ export class CloudWorkspaceSubscriptions {
   // processed yet, so it is applied first (dropping the cached Clerk session). The
   // call then waits for Clerk and the Convex client to agree on the account, and its
   // result is refused if the account changed while it ran.
-  private async asCurrentAccount<T>(epoch: string, run: () => Promise<T>): Promise<T> {
+  private async asCurrentAccount<T>(epoch: string, run: () => Promise<T>, options: { fresh?: boolean } = {}): Promise<T> {
     if (epoch !== this.accountEpoch) await this.accountChanged(epoch);
-    const subject = await this.requireSignedIn("Sign in to Clover to use the handbook.");
+    const subject = await this.requireSignedIn("Sign in to Clover to use the handbook.", options);
     const result = await run();
     if (this.accountEpoch !== epoch || this.clientAuthSubject() !== subject) {
       throw new Error("Clover account changed. Try again.");
@@ -694,7 +702,11 @@ export class CloudWorkspaceSubscriptions {
 
   revealHandbookSecret(epoch: string, id: string) {
     // Convex validates the id and refuses entries from another account.
-    return this.asCurrentAccount(epoch, () => this.client.mutation(api.handbook.revealSecret, { id: id as Id<"handbookEntries"> }));
+    return this.asCurrentAccount(
+      epoch,
+      () => this.client.mutation(api.handbook.revealSecret, { id: id as Id<"handbookEntries"> }),
+      { fresh: true },
+    );
   }
 
   async acknowledgeCursorDelivery(

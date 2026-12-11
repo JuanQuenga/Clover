@@ -292,6 +292,7 @@ async function withStore<T>(
 }
 
 export async function clearMobileScannerResultsStore() {
+  releaseAllPhotoBlobUrls();
   const db = await openResultsDb();
   try {
     await Promise.all(
@@ -531,6 +532,40 @@ export async function listMobileScannerResultIds(): Promise<Set<string>> {
   });
 }
 
+const photoBlobUrlCache = new Map<string, { signature: string; url: string }>();
+
+function getOrCreatePhotoBlobUrl(photoId: string, blob: Blob, capturedAt: string): string {
+  const signature = `${blob.size}:${blob.type}:${capturedAt}`;
+  const existing = photoBlobUrlCache.get(photoId);
+  if (existing && existing.signature === signature) {
+    return existing.url;
+  }
+  if (existing) {
+    URL.revokeObjectURL(existing.url);
+  }
+  const url = URL.createObjectURL(blob);
+  photoBlobUrlCache.set(photoId, { signature, url });
+  return url;
+}
+
+export function pruneUnusedPhotoBlobUrls(activePhotoIds: Set<string>) {
+  if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  for (const [photoId, entry] of photoBlobUrlCache.entries()) {
+    if (!activePhotoIds.has(photoId)) {
+      URL.revokeObjectURL(entry.url);
+      photoBlobUrlCache.delete(photoId);
+    }
+  }
+}
+
+export function releaseAllPhotoBlobUrls() {
+  if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  for (const entry of photoBlobUrlCache.values()) {
+    URL.revokeObjectURL(entry.url);
+  }
+  photoBlobUrlCache.clear();
+}
+
 export async function listMobileScannerResults() {
   await ensureMobileScannerBrowserSessionStore();
   const canCreateObjectUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
@@ -553,7 +588,7 @@ export async function listMobileScannerResults() {
             const blob = blobs.get(result.id);
             const dataUrl = blob
               ? canCreateObjectUrl
-                ? URL.createObjectURL(blob)
+                ? getOrCreatePhotoBlobUrl(result.id, blob, result.capturedAt)
                 : await blobToDataUrl(blob).catch(() => undefined)
               : undefined;
             return {

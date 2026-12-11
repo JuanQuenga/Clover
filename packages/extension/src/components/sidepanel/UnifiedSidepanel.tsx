@@ -142,16 +142,26 @@ export default function UnifiedSidepanel() {
 
   // Batch initial Audit-tab visibility + active tool into one storage read.
   useEffect(() => {
-    if (typeof chrome === "undefined" || !chrome.storage) return;
-    void chrome.storage.local.get([SHOPIFY_AUDIT_REVIEW_KEY, "sidePanelTool"]).then((stored) => {
-      setAuditInProgress(!!stored[SHOPIFY_AUDIT_REVIEW_KEY]);
-      const storedTool = stored.sidePanelTool;
-      setActiveTool(
-        typeof storedTool === "string" && isSidepanelToolId(storedTool)
-          ? storedTool
-          : "mobile-scanner",
-      );
-    });
+    if (typeof chrome === "undefined" || !chrome.storage) {
+      setActiveTool("mobile-scanner");
+      return;
+    }
+    let cancelled = false;
+    void chrome.storage.local
+      .get([SHOPIFY_AUDIT_REVIEW_KEY, "sidePanelTool"])
+      .then((stored) => {
+        if (cancelled) return;
+        setAuditInProgress(!!stored[SHOPIFY_AUDIT_REVIEW_KEY]);
+        const storedTool = stored.sidePanelTool;
+        setActiveTool(
+          typeof storedTool === "string" && isSidepanelToolId(storedTool)
+            ? storedTool
+            : "mobile-scanner",
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setActiveTool("mobile-scanner");
+      });
     const handleStorageChange = (
       changes: Record<string, { newValue?: unknown }>,
       areaName: string,
@@ -170,7 +180,10 @@ export default function UnifiedSidepanel() {
       }
     };
     chrome.storage.onChanged.addListener(handleStorageChange);
-    return () => chrome.storage.onChanged.removeListener(handleStorageChange);
+    return () => {
+      cancelled = true;
+      chrome.storage.onChanged.removeListener(handleStorageChange);
+    };
   }, []);
 
   // Update storage when tool changes
