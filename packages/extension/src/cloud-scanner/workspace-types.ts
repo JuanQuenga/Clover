@@ -39,6 +39,8 @@ export type WorkspaceResultPage = {
   workspaceId: WorkspaceId;
   batches: CloudScannerBatch[];
   cursor?: string;
+  /** Monotonic server snapshot revision/sequence used to guard authoritative reconciliation. */
+  snapshotRevision?: number;
   /** True when `batches` represents the server's complete current workspace set. */
   authoritative?: boolean;
 };
@@ -56,6 +58,7 @@ export type WorkspaceReplica = {
   workspaceId: WorkspaceId;
   batches: CloudScannerBatch[];
   cursor?: string;
+  snapshotRevision?: number;
   authoritative?: boolean;
   tombstones: {
     batches: Record<ScannerBatchId, number>;

@@ -606,3 +606,32 @@ test("collectPurgedTombstones drains more than 100 resultDeliveries before delet
   expect(leftoverDeliveries).toHaveLength(0);
   expect(leftoverBatches).toHaveLength(0);
 });
+
+test("collectPurgedTombstones revisits and deletes batches with more than 500 resultDeliveries", async () => {
+  const t = convexTest(schema, modules);
+  const { credential, workspaceId } = await owner(t);
+  await capture(t, credential, "very-busy-session");
+  await t.run(async (ctx) => {
+    for (let i = 0; i < 550; i++) {
+      await ctx.db.insert("resultDeliveries", {
+        workspaceId,
+        batchId: "very-busy-session",
+        targetDeviceId: `chrome-${i}`,
+        state: "delivered",
+        attempts: 1,
+        updatedAt: Date.now(),
+      });
+    }
+  });
+  vi.setSystemTime(Date.now() + 4 * DAY);
+  await t.mutation(sweep, {});
+  vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+  await t.action(purge, {});
+  vi.setSystemTime(Date.now() + 8 * DAY);
+  await t.mutation(collectTombstones, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const leftoverDeliveries = await t.run((ctx) => ctx.db.query("resultDeliveries").collect());
+  const leftoverBatches = await t.run((ctx) => ctx.db.query("resultBatches").collect());
+  expect(leftoverDeliveries).toHaveLength(0);
+  expect(leftoverBatches).toHaveLength(0);
+});

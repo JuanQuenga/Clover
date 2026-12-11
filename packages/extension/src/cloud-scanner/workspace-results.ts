@@ -171,10 +171,17 @@ export function mergeWorkspaceReplica(
       });
     }
   }
-  if (page.authoritative) {
+  const isStaleSnapshot =
+    current?.snapshotRevision !== undefined
+    && page.snapshotRevision !== undefined
+    && page.snapshotRevision < current.snapshotRevision;
+  if (page.authoritative && !isStaleSnapshot) {
     // Reconcile items that disappeared from the server completely (e.g., after
     // collectPurgedTombstones deletes tombstones older than the 7-day grace window
-    // while this browser was offline).
+    // while this browser was offline). Do NOT record inferred tombstones here:
+    // explicit server tombstones arrive with deliveryState="deleted", whereas
+    // inferred pruning only removes absent items so newer snapshots are never
+    // permanently shadowed.
     const incomingBatchIds = new Set(page.batches.map((batch) => batch.id));
     const incomingLiveResultIds = new Set<string>();
     for (const batch of page.batches) {
@@ -185,29 +192,28 @@ export function mergeWorkspaceReplica(
     }
     for (const [batchId, existingBatch] of byId.entries()) {
       if (!incomingBatchIds.has(batchId)) {
-        for (const result of existingBatch.results) {
-          tombstones.results[result.id] = Math.max(tombstones.results[result.id] ?? 0, result.revision);
-        }
-        tombstones.batches[batchId] = Math.max(tombstones.batches[batchId] ?? 0, existingBatch.revision);
         byId.delete(batchId);
         continue;
       }
-      const remaining = existingBatch.results.filter((result) => {
-        if (incomingLiveResultIds.has(result.id)) return true;
-        tombstones.results[result.id] = Math.max(tombstones.results[result.id] ?? 0, result.revision);
-        return false;
-      });
+      const remaining = existingBatch.results.filter((result) => incomingLiveResultIds.has(result.id));
       if (remaining.length !== existingBatch.results.length) {
         byId.set(batchId, { ...existingBatch, results: remaining });
       }
     }
   }
+  const nextSnapshotRevision =
+    current?.snapshotRevision !== undefined && page.snapshotRevision !== undefined
+      ? Math.max(current.snapshotRevision, page.snapshotRevision)
+      : (page.snapshotRevision ?? current?.snapshotRevision);
   return {
     workspaceId: page.workspaceId,
     batches: [...byId.values()]
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt)),
-    cursor: page.cursor ?? current?.cursor,
-    authoritative: page.authoritative ?? current?.authoritative,
+    cursor: isStaleSnapshot ? current?.cursor : (page.cursor ?? current?.cursor),
+    snapshotRevision: nextSnapshotRevision,
+    authoritative: isStaleSnapshot
+      ? current?.authoritative
+      : (page.authoritative ?? current?.authoritative),
     tombstones,
   };
 }

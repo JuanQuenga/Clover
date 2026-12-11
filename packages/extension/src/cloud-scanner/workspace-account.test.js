@@ -99,3 +99,32 @@ test("authoritative snapshot removes locally cached cloud results whose tombston
   expect(deleteMobileScannerResults).toHaveBeenCalledWith(["res-old"]);
   expect(storage["volt.cloudScanner.resultOrigins.v1"]).toEqual({});
 });
+
+test("older authoritative snapshot cannot delete newer captures or permanently shadow them", async () => {
+  const { deleteMobileScannerResults } = await import("../domain/mobile-scanner-results.ts");
+  const { sync } = setup("alice");
+  await sync.bindAccount("alice");
+  // Newer snapshot arrives first (e.g. from sidepanel) with res-new.
+  await sync.applySnapshot({
+    workspaceId: "alice-workspace",
+    revision: 20,
+    batches: [{
+      id: "batch-new",
+      createdAt: "2026-01-02T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      deliveryState: "available",
+      results: [{ id: "res-new", type: "barcode", value: "99999", deliveryState: "available", createdAt: "2026-01-02T00:00:00.000Z" }],
+    }],
+  }, { subject: "alice" });
+  deleteMobileScannerResults.mockClear();
+
+  // Stale snapshot (revision: 10) arrives out of order from offscreen without res-new.
+  const afterStale = await sync.applySnapshot({
+    workspaceId: "alice-workspace",
+    revision: 10,
+    batches: [],
+  }, { subject: "alice" });
+  expect(afterStale?.batches.map((b) => b.id)).toEqual(["batch-new"]);
+  expect(afterStale?.tombstones.results["res-new"]).toBeUndefined();
+  expect(deleteMobileScannerResults).not.toHaveBeenCalled();
+});
