@@ -11,6 +11,7 @@ import { type Doc, type Id } from "./_generated/dataModel";
 import { accountPolicy, workspaceLifecycleEnabled } from "./monetization";
 import { workspaceForUser } from "./cloudWorkspace/identity";
 import { presignR2 } from "./cloudWorkspace/photos";
+import { advanceMinAvailableSeq, bumpWorkspaceSyncSeq } from "./cloudWorkspace/syncState";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const WORKSPACE_UNDO_MS = 30 * DAY;
@@ -215,6 +216,7 @@ export const sweepRetention = internalMutation({
       .take(SWEEP_BATCH);
     const policy = accountPolicy().workspace;
     let expired = 0;
+    const syncSeqByWorkspace = new Map<Id<"workspaces">, number>();
     for (const result of results) {
       if (!result.storageManaged || result.deletedAt !== undefined) {
         await ctx.db.patch(result._id, { retentionCheckAt: undefined });
@@ -239,11 +241,17 @@ export const sweepRetention = internalMutation({
         });
         continue;
       }
+      let syncSeq = syncSeqByWorkspace.get(workspace._id);
+      if (syncSeq === undefined) {
+        syncSeq = await bumpWorkspaceSyncSeq(ctx, workspace._id);
+        syncSeqByWorkspace.set(workspace._id, syncSeq);
+      }
       await ctx.db.patch(result._id, {
         deletedAt: now,
         expiresAt: deadline,
         retentionCheckAt: undefined,
         purgeAfter: now + PURGE_DELAY_MS,
+        syncSeq,
       });
       await adjustWorkspaceStorage(ctx, workspace._id, -1, 0);
       const batch = await ctx.db
@@ -256,6 +264,7 @@ export const sweepRetention = internalMutation({
         await ctx.db.patch(batch._id, {
           resultCount: Math.max(0, batch.resultCount - 1),
           byteCount: Math.max(0, batch.byteCount - result.byteCount),
+          syncSeq,
           updatedAt: now,
         });
       expired++;
@@ -459,12 +468,20 @@ export const collectPurgedTombstones = internalMutation({
     for (const pending of args.pendingSessions ?? []) {
       sessions.set(`${pending.workspaceId}|${pending.batchId}`, pending);
     }
+    const maxPurgedSeqByWorkspace = new Map<Id<"workspaces">, number>();
     for (const tombstone of tombstones) {
+      if (tombstone.syncSeq !== undefined) {
+        const prev = maxPurgedSeqByWorkspace.get(tombstone.workspaceId) ?? 0;
+        if (tombstone.syncSeq > prev) maxPurgedSeqByWorkspace.set(tombstone.workspaceId, tombstone.syncSeq);
+      }
       await ctx.db.delete(tombstone._id);
       sessions.set(`${tombstone.workspaceId}|${tombstone.batchId}`, {
         workspaceId: tombstone.workspaceId,
         batchId: tombstone.batchId,
       });
+    }
+    for (const [workspaceId, maxSeq] of maxPurgedSeqByWorkspace) {
+      await advanceMinAvailableSeq(ctx, workspaceId, maxSeq);
     }
     let batches = 0;
     let hasMoreWork = tombstones.length === TOMBSTONE_BATCH;

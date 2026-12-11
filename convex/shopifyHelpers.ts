@@ -470,10 +470,10 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
   const budget = createQueryBudget(sleep);
   // One details batch at a time, each paced by the last one's cost; a failure stops the rest and surfaces at the end.
   let detailChain: Promise<void> = Promise.resolve();
-  let detailCost: number | null = null;
+  let detailPointsPerItem = DETAIL_POINTS_PER_PRODUCT;
   const loadDetails = async (ids: string[]) => {
-    // Until Shopify reports one, a batch is assumed to cost about 3 points a product.
-    await budget.reserve(detailCost ?? ids.length * DETAIL_POINTS_PER_PRODUCT);
+    // Scale expected cost by actual batch size so small trailing batches never over-reserve.
+    await budget.reserve(Math.ceil(detailPointsPerItem * ids.length));
     const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventoryDetails($ids: [ID!]!) {
       shop { currencyCode }
       nodes(ids: $ids) {
@@ -481,7 +481,7 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
       }
     }`, { ids });
     budget.note(cost);
-    if (cost) detailCost = cost.requested;
+    if (cost && ids.length > 0) detailPointsPerItem = Math.max(1, cost.requested / ids.length);
     const code = data.shop === null || data.shop === undefined ? null : object(data.shop).currencyCode;
     if (typeof code === "string" && /^[A-Z]{3}$/.test(code)) currencyCode = code;
     if (!Array.isArray(data.nodes)) throw new ConvexError("Shopify returned invalid products.");
@@ -576,6 +576,137 @@ export async function fetchFrontInventory(shop: string, access: string, hiddenId
     return { ...item, imageUrl: detail?.imageUrl ?? null, condition: detail?.condition ?? productCondition({ conditionMetafield: null, tags }), currencyCode: item.price === null ? null : currencyCode };
   });
   return { shop, items, truncated, scannedProducts, canWrite };
+}
+
+export type FrontInventoryDelta = {
+  touchedProductIds: string[];
+  items: FrontItem[];
+  canWrite: boolean;
+  scannedProducts: number;
+  truncated: boolean;
+};
+
+/**
+ * Incremental Retail sync: queries only products updated since `sinceIso`
+ * (typically 1 GraphQL page instead of scanning up to 5,000 products).
+ * Any product in `touchedProductIds` replaces its previous entries in the cache,
+ * so sold-out, archived, or unshelved items are removed accurately.
+ */
+export async function fetchFrontInventoryDelta(
+  shop: string,
+  access: string,
+  sinceIso: string,
+  sleep: (ms: number) => Promise<void> = sleepFor,
+): Promise<FrontInventoryDelta> {
+  const admin = `https://admin.shopify.com/store/${shop.split(".")[0]}/products/`;
+  const touchedProductIds: string[] = [];
+  const candidates: Array<Omit<FrontItem, "imageUrl" | "currencyCode" | "condition"> & { tags: unknown[] }> = [];
+  const tagsById = new Map<string, unknown[]>();
+  const details = new Map<string, { imageUrl: string | null; condition: string | null }>();
+  const seen = new Set<string>();
+  const budget = createQueryBudget(sleep);
+  let cursor: string | null = null;
+  let pages = 0;
+  let canWrite = false;
+  let currencyCode: string | null = null;
+  let truncated = false;
+  const maxDeltaPages = 5;
+  const queryFilter = `updated_at:>='${sinceIso}'`;
+  do {
+    const firstPage = pages === 0;
+    const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventoryDelta($cursor: String, $query: String!) {
+      ${firstPage ? "currentAppInstallation { accessScopes { handle } }" : ""}
+      products(first: ${FRONT_PAGE_SIZE}, after: $cursor, query: $query, sortKey: UPDATED_AT, reverse: true) {
+        nodes { id legacyResourceId title status totalInventory tags updatedAt variants(first: ${FRONT_VARIANTS}) { nodes { id sku price inventoryQuantity } pageInfo { hasNextPage endCursor } } }
+        pageInfo { hasNextPage endCursor }
+      }
+    }`, { cursor, query: queryFilter });
+    budget.note(cost);
+    pages++;
+    if (firstPage) {
+      const granted = grantedScopes(data.currentAppInstallation);
+      canWrite = FRONT_WRITE_SCOPES.every(scope => granted.has(scope));
+    }
+    const page = object(data.products);
+    if (!Array.isArray(page.nodes)) throw new ConvexError("Shopify returned an invalid product page.");
+    for (const value of page.nodes) {
+      const product = object(value);
+      const id = string(product.id);
+      const legacyId = string(product.legacyResourceId);
+      if (id !== `gid://shopify/Product/${legacyId}` || !/^\d+$/.test(legacyId)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      touchedProductIds.push(id);
+      const status = string(product.status);
+      const inventory = product.totalInventory;
+      const tags = Array.isArray(product.tags) ? product.tags : [];
+      if (
+        status !== "ACTIVE"
+        || typeof inventory !== "number"
+        || inventory <= 0
+        || tags.some(tag => typeof tag === "string" && tag.trim().toLowerCase() === "checkout")
+      ) continue;
+      const connection = object(product.variants);
+      if (!Array.isArray(connection.nodes)) continue;
+      let variants: unknown[] = connection.nodes;
+      const variantPage = connection.pageInfo === null || connection.pageInfo === undefined ? null : object(connection.pageInfo);
+      if (variantPage?.hasNextPage === true) {
+        variants = [...variants, ...await fetchRemainingVariants(shop, access, id, string(variantPage.endCursor), sleep)];
+      }
+      for (const item of variants) {
+        const variant = object(item);
+        const sku = typeof variant.sku === "string" ? variant.sku.trim().slice(0, 255) : "";
+        const location = parseFrontLocation(sku);
+        if (!location) continue;
+        const quantity = typeof variant.inventoryQuantity === "number" && Number.isSafeInteger(variant.inventoryQuantity) ? variant.inventoryQuantity : null;
+        if (quantity !== null && quantity <= 0) continue;
+        candidates.push({
+          id, variantId: string(variant.id), title: string(product.title), status,
+          totalInventory: quantity ?? (variants.length === 1 ? inventory : 1),
+          url: `${admin}${legacyId}`,
+          price: typeof variant.price === "string" && /^\d+(?:\.\d+)?$/.test(variant.price) ? variant.price : null,
+          sku, locationCode: location.code,
+          updatedAt: typeof product.updatedAt === "string" ? product.updatedAt : "",
+          tags,
+        });
+        tagsById.set(id, tags);
+      }
+    }
+    const info = object(page.pageInfo);
+    const next = info.hasNextPage === true ? string(info.endCursor) : null;
+    if (next !== null && next === cursor) break;
+    cursor = next;
+    if (cursor !== null && pages >= maxDeltaPages) { truncated = true; break; }
+    if (cursor !== null && cost) await budget.reserve(cost.requested);
+  } while (cursor !== null);
+
+  const ids = [...tagsById.keys()];
+  for (let offset = 0; offset < ids.length; offset += FRONT_DETAIL_BATCH) {
+    const batch = ids.slice(offset, offset + FRONT_DETAIL_BATCH);
+    await budget.reserve(batch.length * DETAIL_POINTS_PER_PRODUCT);
+    const { data, cost } = await graphqlWithCost(shop, access, `query FrontInventoryDetails($ids: [ID!]!) {
+      shop { currencyCode }
+      nodes(ids: $ids) {
+        ... on Product { id featuredMedia { preview { image { url(transform: { maxWidth: ${FRONT_PHOTO_PX}, maxHeight: ${FRONT_PHOTO_PX} }) } } } conditionMetafield: metafield(namespace: "custom", key: "condition") { value } }
+      }
+    }`, { ids: batch });
+    budget.note(cost);
+    const code = data.shop === null || data.shop === undefined ? null : object(data.shop).currencyCode;
+    if (typeof code === "string" && /^[A-Z]{3}$/.test(code)) currencyCode = code;
+    if (Array.isArray(data.nodes)) {
+      for (const value of data.nodes) {
+        if (value === null) continue;
+        const product = object(value);
+        const id = string(product.id);
+        details.set(id, { imageUrl: featuredImageUrl(product), condition: productCondition({ ...product, tags: tagsById.get(id) ?? [] }) });
+      }
+    }
+  }
+  const items = candidates.map(({ tags, ...item }): FrontItem => {
+    const detail = details.get(item.id);
+    return { ...item, imageUrl: detail?.imageUrl ?? null, condition: detail?.condition ?? productCondition({ conditionMetafield: null, tags }), currencyCode: item.price === null ? null : currencyCode };
+  });
+  return { touchedProductIds, items, canWrite, scannedProducts: seen.size, truncated };
 }
 
 export type UpdatedFrontLocation = {

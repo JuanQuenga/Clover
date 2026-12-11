@@ -116,3 +116,70 @@ test("only the sign-in window can ask for a QR code", async () => {
   ]);
   expect(controller.handleMessage({ action: "unrelated" }, { id }, () => {})).toBe(false);
 });
+
+test("reopens pending QR popup from trusted extension pages and ignores SVG notification icons", async () => {
+  const badgeTexts: string[] = [];
+  const api = chromeApi();
+  (api as unknown as Record<string, unknown>).action = {
+    setBadgeText: vi.fn(async ({ text }: { text: string }) => { badgeTexts.push(text); }),
+    setBadgeBackgroundColor: vi.fn(async () => undefined),
+  };
+  const controller = createMobileSignInController({
+    chromeApi: api,
+    sendOffscreenMessage: async (message) => {
+      offscreen.push(message);
+      return { success: true, value: {} };
+    },
+    getBrand: () => ({
+      name: "Custom",
+      iconUrl: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      customIconDataUrl: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      iconPaths: { 16: "assets/icons/logo-16.png", 32: "assets/icons/logo-32.png", 48: "assets/icons/logo-48.png", 128: "assets/icons/logo-128.png" },
+    }),
+    log: () => {},
+    now: () => now,
+  });
+
+  await controller.handleRequests([request("r1")]);
+  expect(notifications.get(`${MOBILE_SIGN_IN_NOTIFICATION_PREFIX}r1`)?.iconUrl).toBe(
+    `chrome-extension://${id}/assets/icons/logo-128.png`,
+  );
+  expect(badgeTexts).toEqual(["QR"]);
+
+  const send = (message: unknown, page: string) => new Promise((resolve) => {
+    expect(controller.handleMessage(message, { id, url: `chrome-extension://${id}${page}` }, resolve)).toBe(true);
+  });
+  expect(await send({ action: "mobileSignInOpenPopup" }, "/sidepanel.html"))
+    .toEqual({ success: true, requestId: "r1" });
+  expect(windows).toHaveLength(1);
+  expect(new URL(String(windows[0].url)).searchParams.get("requestId")).toBe("r1");
+
+  await controller.handleRequests([]);
+  expect(badgeTexts).toEqual(["QR", ""]);
+});
+
+test("notification creation failure does not suppress retry on next update", async () => {
+  const api = chromeApi();
+  let failOnce = true;
+  (api.notifications.create as ReturnType<typeof vi.fn>).mockImplementation(
+    async (notificationId: string, options: Record<string, unknown>) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("OS notification center busy");
+      }
+      notifications.set(notificationId, options);
+      return notificationId;
+    },
+  );
+  const controller = createMobileSignInController({
+    chromeApi: api,
+    sendOffscreenMessage: async () => ({ success: true, value: {} }),
+    log: () => {},
+    now: () => now,
+  });
+
+  await controller.handleRequests([request("r1")]);
+  expect(notifications.size).toBe(0);
+  await controller.handleRequests([request("r1")]);
+  expect([...notifications.keys()]).toEqual([`${MOBILE_SIGN_IN_NOTIFICATION_PREFIX}r1`]);
+});

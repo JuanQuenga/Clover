@@ -32,7 +32,16 @@ struct UnifiedCaptureHomeView: View {
                 .padding(.top, ScannerTabLayout.topPadding)
                 .padding(.bottom, 32)
             }
+            .refreshable { await store.refreshWorkspaceHistory() }
             .background(ScannerTabLayout.background)
+            .overlay(alignment: .bottom) {
+                if let label = store.recentlyDeletedLabel {
+                    UndoDeleteBanner(label: label, onUndo: store.undoLastDelete)
+                        .padding(.bottom, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: store.recentlyDeletedLabel)
             .navigationTitle("Clover")
             .toolbar(.hidden, for: .navigationBar)
             .fullScreenCover(isPresented: $isCaptureSessionPresented, onDismiss: {
@@ -202,7 +211,16 @@ struct CaptureHistoryView: View {
                 .padding(.top, ScannerTabLayout.topPadding)
                 .padding(.bottom, 32)
             }
+            .refreshable { await store.refreshWorkspaceHistory() }
             .background(ScannerTabLayout.background)
+            .overlay(alignment: .bottom) {
+                if let label = store.recentlyDeletedLabel {
+                    UndoDeleteBanner(label: label, onUndo: store.undoLastDelete)
+                        .padding(.bottom, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: store.recentlyDeletedLabel)
             .navigationTitle("History")
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $isTargetPickerPresented) { CloudTargetPickerSheet() }
@@ -349,4 +367,24 @@ private struct CaptureHistorySessionCard: View {
 struct CaptureModeTabView: View {
     @State private var photoSelection: [PhotosPickerItem] = []
     var body: some View { UnifiedCaptureHomeView(photoSelection: $photoSelection) }
+}
+
+private struct UndoDeleteBanner: View {
+    let label: String
+    let onUndo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(label)
+                .font(.subheadline.weight(.medium))
+            Button("Undo", action: onUndo)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(VoltBrand.green)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.ultraThickMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+        .accessibilityIdentifier("volt-undo-delete-banner")
+    }
 }

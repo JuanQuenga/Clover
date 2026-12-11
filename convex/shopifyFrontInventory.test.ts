@@ -205,6 +205,7 @@ describe("front-of-store inventory scan", () => {
   });
 
   test("waits for Shopify's query budget between pages", async () => {
+    vi.useFakeTimers();
     const cost = { requestedQueryCost: 802, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 302, restoreRate: 100 } };
     vi.stubGlobal("fetch", vi.fn<typeof fetch>()
       .mockResolvedValueOnce(page([node("1", [{ sku: "A-S1R1" }])], "cursor-1", { cost }))
@@ -217,6 +218,7 @@ describe("front-of-store inventory scan", () => {
   });
 
   test("details batches share the scan's query budget", async () => {
+    vi.useFakeTimers();
     // After the first page the bucket holds 500 points and refills 50 a second; the next page reserves 400.
     const cost = { requestedQueryCost: 400, throttleStatus: { maximumAvailable: 1000, currentlyAvailable: 500, restoreRate: 50 } };
     const mock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
@@ -346,5 +348,56 @@ describe("front-of-store review fixes", () => {
       variantId: "gid://shopify/ProductVariant/10",
       locationCode: "D1R2",
     })).rejects.toThrow(/didn't confirm/);
+  });
+
+  test("listFrontInventory uses hot Convex cache (0 Shopify calls) and incremental updated_at delta sync", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("shopifyConnections", { ownerTokenIdentifier: owner, shop });
+      await ctx.db.insert("shopifyStores", {
+        shop,
+        encryptedAccessToken: await encryptToken("access", storeAad(shop)),
+        encryptedRefreshToken: await encryptToken("refresh", storeAad(shop)),
+        expiresAt: Date.now() + 3_600_000,
+        refreshExpiresAt: Date.now() + 86_400_000,
+      });
+    });
+    const alice = t.withIdentity({ subject: "alice", tokenIdentifier: owner });
+
+    // 1) Cold load runs full scan (2 fetch calls: page + details) and populates Convex cache.
+    const mock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(page([
+        node("1", [{ sku: "IP13-S1R1", price: "499.00" }]),
+        node("2", [{ sku: "PS5-D1R1", price: "399.00" }]),
+      ], null, undefined, ALL_SCOPES))
+      .mockResolvedValueOnce(details([detail("1"), detail("2")]));
+    vi.stubGlobal("fetch", mock);
+    const first = await alice.action(listFront, {});
+    expect(first.items.map((item) => item.id)).toEqual(["gid://shopify/Product/1", "gid://shopify/Product/2"]);
+    expect(mock).toHaveBeenCalledTimes(2);
+
+    // 2) Hot cache hit within 15s makes ZERO Shopify calls and still filters user's hidden products!
+    await alice.mutation(setHidden, { productId: "gid://shopify/Product/2", title: "Product 2", hidden: true });
+    vi.advanceTimersByTime(5_000);
+    const hot = await alice.action(listFront, {});
+    expect(hot.items.map((item) => item.id)).toEqual(["gid://shopify/Product/1"]);
+    expect(mock).toHaveBeenCalledTimes(2);
+
+    // 3) Warm cache hit (>15s, <6h) runs 1-page incremental updated_at delta sync (removing sold-out item 1, adding item 3).
+    vi.advanceTimersByTime(30_000);
+    mock
+      .mockResolvedValueOnce(page([
+        node("1", [{ sku: "IP13-S1R1", price: "499.00" }], { totalInventory: 0 }),
+        node("3", [{ sku: "SWITCH-C1R1", price: "249.00" }]),
+      ], null, undefined, ALL_SCOPES))
+      .mockResolvedValueOnce(details([detail("3")]));
+    const warm = await alice.action(listFront, {});
+    expect(warm.items.map((item) => [item.id, item.locationCode])).toEqual([
+      ["gid://shopify/Product/3", "C1R1"],
+    ]);
+    expect(body(mock, 2).query).toContain("FrontInventoryDelta");
+    expect(String(body(mock, 2).variables.query)).toMatch(/^updated_at:>='/);
   });
 });

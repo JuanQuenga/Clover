@@ -7,7 +7,20 @@ import { getExtensionAssetUrl, type ResolvedExtensionBrand } from "../domain/ext
 // closes (scanned, dismissed or expired).
 export const MOBILE_SIGN_IN_NOTIFICATION_PREFIX = "volt.mobileSignIn:";
 export const MOBILE_SIGN_IN_POPUP_PATH = "/mobile-sign-in-popup.html";
+export const MOBILE_SIGN_IN_PENDING_STORAGE_KEY = "volt.mobileSignIn.pendingRequests";
 const SHOWN_KEY = "volt.mobileSignIn.shownRequestIds";
+const REOPEN_POPUP_ALLOWED_PAGES = [
+  MOBILE_SIGN_IN_POPUP_PATH,
+  "/sidepanel.html",
+  "/newtab.html",
+  "/options.html",
+  "/mobile-scanner-popup.html",
+];
+
+function isRasterNotificationIcon(url: string | null | undefined): url is string {
+  if (!url) return false;
+  return !url.trim().toLowerCase().startsWith("data:image/svg+xml");
+}
 
 export type MobileSignInRequest = { requestId: string; expiresAt: number; mfaRequired: boolean };
 
@@ -41,6 +54,7 @@ export function createMobileSignInController(options: ControllerOptions) {
   const log = options.log ?? ((...args: unknown[]) => console.warn("[Volt Mobile Sign-in]", ...args));
   const now = options.now ?? Date.now;
   let updating: Promise<void> = Promise.resolve();
+  let badgeActive = false;
 
   async function shownRequestIds(): Promise<string[]> {
     try {
@@ -50,6 +64,37 @@ export function createMobileSignInController(options: ControllerOptions) {
     } catch {
       return [];
     }
+  }
+
+  async function pendingRequests(): Promise<MobileSignInRequest[]> {
+    try {
+      const stored = await chromeApi.storage.session.get(MOBILE_SIGN_IN_PENDING_STORAGE_KEY);
+      return parseSignInRequests(stored[MOBILE_SIGN_IN_PENDING_STORAGE_KEY], now());
+    } catch {
+      return [];
+    }
+  }
+
+  async function syncBadge(hasPending: boolean) {
+    if (hasPending) {
+      badgeActive = true;
+      await chromeApi.action?.setBadgeBackgroundColor?.({ color: "#15803d" }).catch(() => undefined);
+      await chromeApi.action?.setBadgeText?.({ text: "QR" }).catch(() => undefined);
+      return;
+    }
+    const currentText = !badgeActive
+      ? await chromeApi.action?.getBadgeText?.({}).catch(() => "")
+      : "QR";
+    if (badgeActive || currentText === "QR") {
+      badgeActive = false;
+      await chromeApi.action?.setBadgeText?.({ text: "" }).catch(() => undefined);
+    }
+  }
+
+  async function openPopupForRequest(requestId: string) {
+    const url = new URL(chromeApi.runtime.getURL(MOBILE_SIGN_IN_POPUP_PATH));
+    url.searchParams.set("requestId", requestId);
+    await chromeApi.windows.create({ url: url.toString(), type: "popup", width: 360, height: 500, focused: true });
   }
 
   async function applyRequests(rawRequests: unknown) {
@@ -62,30 +107,42 @@ export function createMobileSignInController(options: ControllerOptions) {
       // Tell an open QR window that its request is finished.
       void chromeApi.runtime.sendMessage({ action: "mobileSignInRequestClosed", requestId }).catch(() => undefined);
     }
-    const shownSet = new Set(shown);
+    const nextShown = new Set(shown.filter((requestId) => live.has(requestId)));
     for (const request of requests) {
       // Shown once per request, so dismissing the notification sticks.
-      if (shownSet.has(request.requestId)) continue;
+      if (nextShown.has(request.requestId)) continue;
       const currentBrand = options.getBrand?.();
       const brandName = currentBrand?.name || "Clover";
-      const notificationIcon =
+      const customIcon =
         currentBrand?.customIconDataUrl && currentBrand.iconUrl === currentBrand.customIconDataUrl
           ? currentBrand.customIconDataUrl
-          : currentBrand?.iconPaths?.[128]
-            ? getExtensionAssetUrl(`/${currentBrand.iconPaths[128]}`, chromeApi.runtime)
-            : chromeApi.runtime.getURL("/assets/icons/logo-128.png");
-      await chromeApi.notifications.create(`${MOBILE_SIGN_IN_NOTIFICATION_PREFIX}${request.requestId}`, {
-        type: "basic",
-        iconUrl: notificationIcon,
-        title: `Sign in to ${brandName} on your iPhone?`,
-        message: request.mfaRequired
-          ? "Your account uses two-step verification. Click for details."
-          : "Your iPhone asked to sign in. Click to show a QR code to scan.",
-        priority: 2,
-        requireInteraction: true,
-      }).catch((error: unknown) => log("notification failed", error instanceof Error ? error.message : error));
+          : null;
+      const notificationIcon = isRasterNotificationIcon(customIcon)
+        ? customIcon
+        : currentBrand?.iconPaths?.[128]
+          ? getExtensionAssetUrl(`/${currentBrand.iconPaths[128]}`, chromeApi.runtime)
+          : chromeApi.runtime.getURL("/assets/icons/logo-128.png");
+      try {
+        await chromeApi.notifications.create(`${MOBILE_SIGN_IN_NOTIFICATION_PREFIX}${request.requestId}`, {
+          type: "basic",
+          iconUrl: notificationIcon,
+          title: `Sign in to ${brandName} on your iPhone?`,
+          message: request.mfaRequired
+            ? "Your account uses two-step verification. Click for details."
+            : "Your iPhone asked to sign in. Click to show a QR code to scan.",
+          priority: 2,
+          requireInteraction: true,
+        });
+        nextShown.add(request.requestId);
+      } catch (error: unknown) {
+        log("notification failed", error instanceof Error ? error.message : error);
+      }
     }
-    await chromeApi.storage.session.set({ [SHOWN_KEY]: [...live] }).catch(() => undefined);
+    await chromeApi.storage.session.set({
+      [SHOWN_KEY]: [...nextShown],
+      [MOBILE_SIGN_IN_PENDING_STORAGE_KEY]: requests,
+    }).catch(() => undefined);
+    await syncBadge(requests.length > 0);
   }
 
   function handleRequests(rawRequests: unknown) {
@@ -100,9 +157,7 @@ export function createMobileSignInController(options: ControllerOptions) {
     if (!notificationId.startsWith(MOBILE_SIGN_IN_NOTIFICATION_PREFIX)) return false;
     const requestId = notificationId.slice(MOBILE_SIGN_IN_NOTIFICATION_PREFIX.length);
     await chromeApi.notifications.clear(notificationId).catch(() => false);
-    const url = new URL(chromeApi.runtime.getURL(MOBILE_SIGN_IN_POPUP_PATH));
-    url.searchParams.set("requestId", requestId);
-    await chromeApi.windows.create({ url: url.toString(), type: "popup", width: 360, height: 500, focused: true });
+    await openPopupForRequest(requestId);
     return true;
   }
 
@@ -120,6 +175,28 @@ export function createMobileSignInController(options: ControllerOptions) {
     sendResponse: (response?: unknown) => void,
   ) {
     const record = recordFrom(rawMessage);
+    if (record?.action === "mobileSignInOpenPopup") {
+      if (!isTrustedExtensionPageSender(sender, chromeApi.runtime.id, REOPEN_POPUP_ALLOWED_PAGES)) {
+        sendResponse({ success: false, error: "unauthorized_extension_sender" });
+        return true;
+      }
+      const requestedId = typeof record.requestId === "string" ? record.requestId.slice(0, 64) : "";
+      void (async () => {
+        const current = await pendingRequests();
+        const targetId = requestedId || current[0]?.requestId || "";
+        if (!targetId) {
+          sendResponse({ success: false, error: "no_pending_sign_in_request" });
+          return;
+        }
+        await chromeApi.notifications.clear(`${MOBILE_SIGN_IN_NOTIFICATION_PREFIX}${targetId}`).catch(() => false);
+        await openPopupForRequest(targetId);
+        sendResponse({ success: true, requestId: targetId });
+      })().catch((error: unknown) => sendResponse({
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      return true;
+    }
     if (record?.action !== "mobileSignInIssueQr" && record?.action !== "mobileSignInDismiss") return false;
     if (!isTrustedExtensionPageSender(sender, chromeApi.runtime.id, [MOBILE_SIGN_IN_POPUP_PATH])) {
       sendResponse({ success: false, error: "unauthorized_extension_sender" });

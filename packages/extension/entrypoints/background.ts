@@ -206,7 +206,7 @@ export default defineBackground({
     });
     prefSync.start();
     /** Settings, then the synced toolbar brand and Retail setup. */
-    const pullCloud = (force = false) => cloudSettings.pull().catch(() => undefined).then(() => prefSync.pull({ force }));
+    const pullCloud = (force = false) => cloudSettings.pull({ force }).catch(() => undefined).then(() => prefSync.pull({ force }));
     const shopifyAudit = createShopifyAuditController({
       chromeApi: chrome,
       extensionId: chrome.runtime.id,

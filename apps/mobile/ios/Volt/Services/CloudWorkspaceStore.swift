@@ -42,15 +42,17 @@ final class CloudWorkspaceStore {
     private(set) var credential: CloudDeviceCredential?
     private(set) var isBootstrapping = false
     private(set) var isSyncing = false
+    var isRefreshingHistory = false
     private(set) var lastError: String?
     private(set) var computers: [CloudComputer] = []
     private(set) var selectedTargetDeviceId: String?
-    private(set) var accountSwitchConflict: CaptureOwnershipConflict?
+    var accountSwitchConflict: CaptureOwnershipConflict?
 
-    @ObservationIgnored private let api: MobileCloudAPI
+    @ObservationIgnored let api: MobileCloudAPI
     // ConvexClient owns a thread-safe websocket runtime but has not adopted Sendable.
-    @ObservationIgnored nonisolated(unsafe) private let client: ConvexClient
-    @ObservationIgnored private let outbox: DurableCaptureOutbox
+    @ObservationIgnored nonisolated(unsafe) let client: ConvexClient
+    @ObservationIgnored let outbox: DurableCaptureOutbox
+    @ObservationIgnored let historyCache: WorkspaceHistoryCache
     @ObservationIgnored private var authenticatedClerkUserId: String?
     @ObservationIgnored private var lastBootstrappedClerkUserId: String?
     @ObservationIgnored private var credentialBootstrapAttempt: CredentialBootstrapAttempt?
@@ -60,9 +62,19 @@ final class CloudWorkspaceStore {
     @ObservationIgnored private var computerPages: CloudComputerSubscriptions?
     @ObservationIgnored private var deliveryStatusSubscriptionTask: Task<Void, Never>?
     @ObservationIgnored private var deliveryExpiryTask: Task<Void, Never>?
+    @ObservationIgnored var syncHeadSubscriptionTask: Task<Void, Never>?
+    @ObservationIgnored var workspaceDeltaPullTask: Task<Void, Never>?
+    @ObservationIgnored var workspaceDeltaPullRequestedWhileRunning = false
+    @ObservationIgnored var lastWorkspaceDeltaPullAt: Date?
+    @ObservationIgnored var historyDidChangeHandler: (() -> Void)?
+    @ObservationIgnored var pendingPhotoBatchRequests: [(key: PhotoDownloadItemRef, continuation: CheckedContinuation<BatchPhotoDownloadURLItem?, Never>)] = []
+    @ObservationIgnored var photoBatchFlushTask: Task<Void, Never>?
+    @ObservationIgnored var inFlightPhotoDownloads: [PhotoDownloadItemRef: Task<UIImage?, Never>] = [:]
+    @ObservationIgnored private var pendingAtomicCursorDeliveries: [UUID: AtomicCursorDeliveryInput] = [:]
+    @ObservationIgnored private var atomicallyQueuedDeliveryIds: Set<String> = []
     @ObservationIgnored private var subscriptionsRequested = false
-    @ObservationIgnored private var subscriptionsAreActive = false
-    @ObservationIgnored private var cloudWorkspaceEnabled = false
+    @ObservationIgnored var subscriptionsAreActive = false
+    @ObservationIgnored var cloudWorkspaceEnabled = false
     @ObservationIgnored private var syncRequestedWhileDraining = false
     @ObservationIgnored private var inFlightDeliveries: [String: InFlightDelivery] = [:]
     @ObservationIgnored private var bufferedDeliveryResolutions: [CursorDeliveryResolution] = []
@@ -70,17 +82,22 @@ final class CloudWorkspaceStore {
 
     init(
         api: MobileCloudAPI = MobileCloudAPIClient(baseURL: AppConfiguration.convexSiteURL),
-        outbox: DurableCaptureOutbox? = nil
+        outbox: DurableCaptureOutbox? = nil,
+        historyCache: WorkspaceHistoryCache? = nil
     ) {
         self.api = api
         self.client = ConvexClient(deploymentUrl: AppConfiguration.convexCloudURL.absoluteString)
         self.outbox = outbox ?? DurableCaptureOutbox()
+        self.historyCache = historyCache ?? WorkspaceHistoryCache()
         self.credential = DeviceCredentialStore.load()
+        if let workspaceId = self.credential?.workspaceId {
+            self.historyCache.bind(workspaceId: workspaceId)
+        }
     }
 
     var workspaceId: String? { activeCredential?.workspaceId }
     var pendingCount: Int { outbox.records.count { $0.state != .uploaded } }
-    var restoredResults: [ScanResult] { outbox.restoredResults }
+    var restoredResults: [ScanResult] { syncedResults }
     var availableComputers: [CloudComputer] {
         computers
             .filter { $0.online && $0.supportsCursorInsertion }
@@ -100,7 +117,7 @@ final class CloudWorkspaceStore {
         return selectedTargetComputer
     }
 
-    func persist(_ result: ScanResult, photoData: Data? = nil) throws {
+    func persist(_ result: ScanResult, photoData: Data? = nil, atomicCursorDeliveryId: String? = nil) throws {
         let credential = activeCredential
         try outbox.enqueue(
             result: result,
@@ -108,6 +125,21 @@ final class CloudWorkspaceStore {
             ownerClerkUserId: credential?.clerkUserId,
             workspaceId: credential?.workspaceId
         )
+        if let deliveryId = atomicCursorDeliveryId,
+           photoData == nil,
+           result.kind == .barcode || result.kind == .text || result.kind == .dictation,
+           let target = selectedComputer {
+            let deliveryKind = result.kind == .dictation ? "text" : result.kind.rawValue
+            pendingAtomicCursorDeliveries[result.id] = AtomicCursorDeliveryInput(
+                deliveryId: deliveryId,
+                resultId: result.id.uuidString.lowercased(),
+                targetDeviceId: target.deviceId,
+                kind: deliveryKind,
+                text: result.value,
+                format: result.format,
+                clientCreatedAt: Date.now.timeIntervalSince1970 * 1_000
+            )
+        }
         requestSync()
     }
 
@@ -127,6 +159,7 @@ final class CloudWorkspaceStore {
         }
         if authenticatedClerkUserId != clerkUserId {
             cancelSubscriptionTasks()
+            clearSyncedHistoryCache()
             computers = []
             selectedTargetDeviceId = nil
         }
@@ -141,6 +174,7 @@ final class CloudWorkspaceStore {
                     workspaceId: credential.workspaceId
                 )
                 updateOwnershipConflict()
+                bindHistoryCacheToActiveWorkspace()
                 requestSync()
                 startSubscriptionsIfNeeded()
             } catch {
@@ -199,9 +233,11 @@ final class CloudWorkspaceStore {
                 workspaceId: response.workspaceId
             )
             updateOwnershipConflict()
+            bindHistoryCacheToActiveWorkspace()
             lastError = nil
             requestSync()
             restartSubscriptions()
+            triggerWorkspaceDeltaPull(force: true)
         } catch is CancellationError {
             return
         } catch {
@@ -255,6 +291,7 @@ final class CloudWorkspaceStore {
         guard subscriptionsAreActive, activeCredential != nil else { return }
         startComputersSubscriptionIfNeeded()
         startDeliveryStatusSubscriptionIfNeeded()
+        startWorkspaceSyncHeadSubscriptionIfNeeded()
         scheduleDeliveryExpiryTimer()
     }
 
@@ -272,6 +309,7 @@ final class CloudWorkspaceStore {
         deliveryStatusSubscriptionTask = nil
         deliveryExpiryTask?.cancel()
         deliveryExpiryTask = nil
+        stopWorkspaceSyncHeadSubscription()
     }
 
     private func startComputersSubscriptionIfNeeded() {
@@ -339,9 +377,22 @@ final class CloudWorkspaceStore {
               let target = selectedComputer
         else { return nil }
 
-        requestSync()
-        if let syncTask { await syncTask.value }
-        guard outbox.records.first(where: { $0.id == result.id })?.state == .uploaded else {
+        if atomicallyQueuedDeliveryIds.remove(deliveryId) != nil {
+            lastError = nil
+            return true
+        }
+        let isLocalOutboxRecord = outbox.records.contains { $0.id == result.id }
+        if isLocalOutboxRecord {
+            requestSync()
+            if let syncTask { await syncTask.value }
+            if atomicallyQueuedDeliveryIds.remove(deliveryId) != nil {
+                lastError = nil
+                return true
+            }
+            guard outbox.records.first(where: { $0.id == result.id })?.state == .uploaded else {
+                return false
+            }
+        } else if historyCache.itemsById[result.serverResultId] == nil {
             return false
         }
         let deliveryKind = result.kind == .dictation ? "text" : result.kind.rawValue
@@ -349,7 +400,7 @@ final class CloudWorkspaceStore {
             deviceId: credential.deviceId,
             deviceSecret: credential.value,
             deliveryId: deliveryId,
-            resultId: result.id.uuidString.lowercased(),
+            resultId: result.serverResultId,
             targetDeviceId: target.deviceId,
             kind: deliveryKind,
             text: result.value,
@@ -607,6 +658,14 @@ final class CloudWorkspaceStore {
         }
     }
 
+    func handleSyncHeadSubscriptionError(_ error: Error, deviceId: String) -> Bool {
+        handleSubscriptionError(error, deviceId: deviceId)
+    }
+
+    func setLastErrorForSync(_ message: String) {
+        lastError = message
+    }
+
     private func handleSubscriptionError(_ error: Error, deviceId: String) -> Bool {
         guard activeCredential?.deviceId == deviceId else { return true }
         if Self.isRevokedCredentialError(error) {
@@ -637,46 +696,9 @@ final class CloudWorkspaceStore {
         inFlightDeliveries.removeAll()
     }
 
-    func retainConflictingCaptures() {
-        guard let conflict = accountSwitchConflict else { return }
-        do {
-            try outbox.retain(ids: conflict.recordIds)
-            accountSwitchConflict = nil
-        } catch {
-            lastError = error.localizedDescription
-        }
-    }
-
-    func attachConflictingCaptures() {
-        guard let conflict = accountSwitchConflict,
-              let credential = activeCredential,
-              let ownerClerkUserId = credential.clerkUserId
-        else { return }
-        do {
-            try outbox.attach(
-                ids: conflict.recordIds,
-                ownerClerkUserId: ownerClerkUserId,
-                workspaceId: credential.workspaceId
-            )
-            accountSwitchConflict = nil
-            requestSync()
-        } catch {
-            lastError = error.localizedDescription
-        }
-    }
-
-    func deleteConflictingCaptures() {
-        guard let conflict = accountSwitchConflict else { return }
-        do {
-            try outbox.remove(ids: conflict.recordIds)
-            accountSwitchConflict = nil
-        } catch {
-            lastError = error.localizedDescription
-        }
-    }
-
     func revokeLocalCredential() {
         cancelSubscriptionTasks()
+        clearSyncedHistoryCache()
         try? DeviceCredentialStore.remove()
         credential = nil
         lastBootstrappedClerkUserId = nil
@@ -709,6 +731,8 @@ final class CloudWorkspaceStore {
         return credential
     }
 
+    var activeCredentialForSync: CloudDeviceCredential? { activeCredential }
+
     private func pauseForSignOut() {
         credentialBootstrapAttempt?.task.cancel()
         credentialBootstrapAttempt = nil
@@ -720,6 +744,7 @@ final class CloudWorkspaceStore {
         subscriptionsAreActive = false
         cancelSubscriptionTasks()
         cancelUploadTasks()
+        clearSyncedHistoryCache()
         computers = []
         selectedTargetDeviceId = nil
         accountSwitchConflict = nil
@@ -757,7 +782,12 @@ final class CloudWorkspaceStore {
             by: \.batchId
         )
             .values
-            .sorted { ($0.first?.capturedAt ?? .distantPast) < ($1.first?.capturedAt ?? .distantPast) }
+            .sorted { lhs, rhs in
+                let lhsHasPhoto = lhs.contains { $0.photoFilename != nil }
+                let rhsHasPhoto = rhs.contains { $0.photoFilename != nil }
+                if lhsHasPhoto != rhsHasPhoto { return !lhsHasPhoto }
+                return (lhs.first?.capturedAt ?? .distantPast) < (rhs.first?.capturedAt ?? .distantPast)
+            }
         for records in batches {
             guard !Task.isCancelled else { return }
             do {
@@ -766,11 +796,33 @@ final class CloudWorkspaceStore {
                 for record in records {
                     photoDataByResult[record.id] = try outbox.photoData(for: record)
                 }
-                _ = try await api.putBatch(batchRequest(
-                    for: records,
-                    photoDataByResult: photoDataByResult,
-                    credential: credential
-                ))
+                let hasPhotos = !photoDataByResult.isEmpty
+                let atomicDelivery = (!hasPhotos && records.count == 1)
+                    ? records.first.flatMap { pendingAtomicCursorDeliveries.removeValue(forKey: $0.id) }
+                    : nil
+                let putResponse: PutCloudBatchResponse
+                do {
+                    putResponse = try await api.putBatch(batchRequest(
+                        for: records,
+                        photoDataByResult: photoDataByResult,
+                        credential: credential,
+                        autoReady: !hasPhotos,
+                        cursorDelivery: atomicDelivery
+                    ))
+                } catch where atomicDelivery != nil && !(error is CancellationError) {
+                    // Do not let a stale/revoked cursor target fail saving the capture itself.
+                    if case MobileCloudError.credentialRevoked = error { throw error }
+                    putResponse = try await api.putBatch(batchRequest(
+                        for: records,
+                        photoDataByResult: photoDataByResult,
+                        credential: credential,
+                        autoReady: !hasPhotos,
+                        cursorDelivery: nil
+                    ))
+                }
+                if let queuedId = putResponse.cursorDelivery?.deliveryId {
+                    atomicallyQueuedDeliveryIds.insert(queuedId)
+                }
                 for record in records {
                     guard let photoData = photoDataByResult[record.id] else { continue }
                     let upload = try await api.createPhotoUploadURL(CreatePhotoUploadURLRequest(
@@ -783,7 +835,7 @@ final class CloudWorkspaceStore {
                     ))
                     try await api.uploadPhoto(photoData, using: upload)
                 }
-                if let batchId = records.first?.batchId {
+                if putResponse.status != "ready", let batchId = records.first?.batchId {
                     try await api.markBatchReady(MarkCloudBatchReadyRequest(
                         deviceId: credential.deviceId,
                         deviceSecret: credential.value,
@@ -792,6 +844,9 @@ final class CloudWorkspaceStore {
                 }
                 guard !Task.isCancelled, credential.deviceId == activeCredential?.deviceId else { return }
                 for record in records { try outbox.markUploaded(id: record.id) }
+                historyCache.upsertUploadedRecords(records, deviceId: credential.deviceId, syncSeq: putResponse.syncSeq)
+                noteSelfMutationSyncSeq(putResponse.syncSeq)
+                notifyHistoryChanged()
                 lastError = nil
             } catch is CancellationError {
                 return
@@ -828,28 +883,6 @@ final class CloudWorkspaceStore {
             self?.retryTask = nil
             self?.requestSync()
         }
-    }
-
-    private func updateOwnershipConflict() {
-        guard let credential = activeCredential,
-              let ownerClerkUserId = credential.clerkUserId
-        else {
-            accountSwitchConflict = nil
-            return
-        }
-        let records = outbox.pendingOwnershipConflicts(for: ownerClerkUserId)
-        guard !records.isEmpty else {
-            accountSwitchConflict = nil
-            return
-        }
-        let ids = Set(records.map(\.id))
-        accountSwitchConflict = CaptureOwnershipConflict(
-            currentClerkUserId: ownerClerkUserId,
-            recordIds: ids,
-            priorOwnerClerkUserIds: Array(Set(records.compactMap(\.ownerClerkUserId))).sorted(),
-            exportText: outbox.exportText(for: ids),
-            exportPhotoURLs: outbox.exportPhotoURLs(for: ids)
-        )
     }
 
     private func bootstrapResponse(
@@ -899,7 +932,9 @@ final class CloudWorkspaceStore {
     private func batchRequest(
         for records: [CloudCaptureRecord],
         photoDataByResult: [UUID: Data],
-        credential: CloudDeviceCredential
+        credential: CloudDeviceCredential,
+        autoReady: Bool = false,
+        cursorDelivery: AtomicCursorDeliveryInput? = nil
     ) -> PutCloudBatchRequest {
         let createdAt = records.map(\.capturedAt).min() ?? .now
         return PutCloudBatchRequest(
@@ -918,7 +953,9 @@ final class CloudWorkspaceStore {
                     checksum: nil,
                     clientCreatedAt: record.capturedAt.timeIntervalSince1970 * 1_000
                 )
-            }
+            },
+            autoReady: autoReady ? true : nil,
+            cursorDelivery: cursorDelivery
         )
     }
 

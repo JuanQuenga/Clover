@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAction, useConvex, useConvexAuth, useMutation } from "convex/react";
 import { useAuth } from "@clerk/clerk-react";
-import { subscribeWorkspaceSnapshot } from "@volt/scanner-protocol";
+import { subscribeWorkspaceHeadDelta } from "@volt/scanner-protocol";
 
 import { api } from "../../../../convex/_generated/api";
 import type { TimelineResult, WorkspaceSnapshot } from "./workspace";
@@ -27,17 +27,18 @@ export function useWorkspace(): WorkspaceState {
   useEffect(() => {
     if (!isAuthenticated || !userId) { setLoaded(null); return; }
     setLoaded({ account: userId });
-    return subscribeWorkspaceSnapshot({
-      subscribe: (args, onValue, onError) => {
-        const query = convex.watchQuery(api.cloudWorkspace.workspaceSnapshotPage, args);
+    return subscribeWorkspaceHeadDelta({
+      subscribeHead: (onValue, onError) => {
+        const query = convex.watchQuery(api.cloudWorkspace.workspaceSyncHead, {});
         const update = () => {
-          try { const page = query.localQueryResult(); if (page !== undefined) onValue(page); }
+          try { const head = query.localQueryResult(); if (head !== undefined) onValue(head); }
           catch (error) { onError(error); }
         };
         const stop = query.onUpdate(update);
         update();
         return stop;
       },
+      fetchDelta: (args) => convex.query(api.cloudWorkspace.workspaceDeltaPage, args),
       onSnapshot: (value) => setLoaded({ account: userId, snapshot: value }),
       onError: (error) => setLoaded({ account: userId, error }),
     });

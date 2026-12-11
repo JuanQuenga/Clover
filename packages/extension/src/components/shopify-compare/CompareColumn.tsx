@@ -4,14 +4,21 @@ import { ArrowUpRight, Boxes, Check, ChevronLeft, ChevronRight, Copy, X } from "
 import type { DetailBlock } from "../../shopify-compare/listing";
 import type { CompareItem, CompareRow } from "../../shopify-compare/compare-model";
 
+const MONEY_FORMATTERS = new Map<string, Intl.NumberFormat | null>();
+
 export function formatMoney(amount: string | null, currencyCode: string | null): string | null {
   if (!amount) return null;
   if (!currencyCode) return amount;
-  try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency: currencyCode }).format(Number(amount));
-  } catch {
-    return `${currencyCode} ${amount}`;
+  let formatter = MONEY_FORMATTERS.get(currencyCode);
+  if (formatter === undefined) {
+    try {
+      formatter = new Intl.NumberFormat(undefined, { style: "currency", currency: currencyCode });
+    } catch {
+      formatter = null;
+    }
+    MONEY_FORMATTERS.set(currencyCode, formatter);
   }
+  return formatter ? formatter.format(Number(amount)) : `${currencyCode} ${amount}`;
 }
 
 function priceRange(product: CompareItem["product"]): string {

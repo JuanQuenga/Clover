@@ -15,6 +15,7 @@ import {
 import { type Id, type Doc } from "../_generated/dataModel";
 import { type MutationCtx, type QueryCtx } from "../_generated/server";
 import { makeFunctionReference } from "convex/server";
+import { sweepExpiredDictationDrafts } from "./dictation";
 import { purgeReboundDictationDraftsBatch } from "../workspaceMaintenance";
 
 const CANONICAL_CAPABILITIES = new Set([
@@ -202,11 +203,16 @@ export const registerComputerHandler = async (ctx: MutationCtx, args: ObjectType
         lastSeenAt: now,
       });
     } else if (existing) {
-      await ctx.db.patch(existing._id, {
-        label: args.label,
-        lastSeenAt: now,
-        revokedAt: undefined,
-      });
+      // Only patch workspaceDevices when label/revocation actually changes;
+      // presence heartbeats live on workspacePresence so routine heartbeats
+      // never invalidate pendingCursorDeliveries or liveDictationDrafts queries.
+      if (existing.label !== args.label || existing.revokedAt !== undefined) {
+        await ctx.db.patch(existing._id, {
+          label: args.label,
+          lastSeenAt: now,
+          revokedAt: undefined,
+        });
+      }
       deviceId = existing._id;
     } else {
       deviceId = await ctx.db.insert("workspaceDevices", {
@@ -219,7 +225,7 @@ export const registerComputerHandler = async (ctx: MutationCtx, args: ObjectType
         lastSeenAt: now,
       });
     }
-    const ttlMs = Math.max(10_000, Math.min(args.ttlMs ?? 60_000, 120_000));
+    const ttlMs = Math.max(10_000, Math.min(args.ttlMs ?? 60_000, 180_000));
     const presence = await ctx.db
       .query("workspacePresence")
       .withIndex("by_deviceId", (q) => q.eq("deviceId", args.installationId))
@@ -280,7 +286,6 @@ export const updatePresenceHandler = async (ctx: MutationCtx, args: ObjectType<t
     };
     if (existing) await ctx.db.patch(existing._id, value);
     else await ctx.db.insert("workspacePresence", value);
-    await ctx.db.patch(device._id, { lastSeenAt: now });
     return { expiresAt: now + ttlMs };
   };
 
@@ -298,7 +303,8 @@ export const sweepExpiredPresenceHandler = async (ctx: MutationCtx) => {
     for (const item of presence.page) {
       await ctx.db.patch(item._id, { state: "offline" });
     }
-    if (!presence.isDone) {
+    const moreExpiredDrafts = await sweepExpiredDictationDrafts(ctx, now);
+    if (!presence.isDone || moreExpiredDrafts) {
       await ctx.scheduler.runAfter(0, makeFunctionReference<"mutation", Record<string, never>, null>(
         "cloudWorkspace:sweepExpiredPresence",
       ), {});

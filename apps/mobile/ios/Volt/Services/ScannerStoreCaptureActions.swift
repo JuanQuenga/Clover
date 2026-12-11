@@ -223,6 +223,22 @@ extension ScannerStore {
     }
 
     func removeResult(id: ScanResult.ID) {
+        if let existing = results.first(where: { $0.id == id }) {
+            let removedRemote = cloudWorkspace.deleteWorkspaceResult(existing)
+            results.removeAll { $0.id == id }
+            if !removedRemote.isEmpty || existing.deliveryState == .sent {
+                recentlyDeletedResult = (existing, removedRemote)
+                recentlyDeletedLabel = existing.kind == .photo ? "Photo deleted" : "Scan deleted"
+                undoDeleteTask?.cancel()
+                undoDeleteTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled, let self else { return }
+                    self.recentlyDeletedResult = nil
+                    self.recentlyDeletedLabel = nil
+                }
+            }
+            return
+        }
         cloudWorkspace.remove(resultId: id)
         results.removeAll { $0.id == id }
     }
@@ -314,7 +330,11 @@ extension ScannerStore {
     @discardableResult
     func saveResultLocally(_ result: ScanResult) -> Bool {
         do {
-            try cloudWorkspace.persist(result)
+            let atomicDeliveryId: String? =
+                (result.kind == .barcode || result.kind == .text) && cloudWorkspace.selectedComputer != nil
+                ? "del-\(result.id.uuidString.lowercased())"
+                : nil
+            try cloudWorkspace.persist(result, atomicCursorDeliveryId: atomicDeliveryId)
             results.insert(result, at: 0)
             return true
         } catch {

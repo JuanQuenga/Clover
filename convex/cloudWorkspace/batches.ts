@@ -12,6 +12,12 @@ import {
 } from "./identity";
 import { adjustWorkspaceStorage, liveBatchResults, managedResultByteCount, reserveWorkspaceStorage, resultExpiredForPolicy, WORKSPACE_UNDO_MS } from "../workspaceStorage";
 import { accountPolicy, workspaceLifecycleEnabled, WORKSPACE_RETENTION_DAYS } from "../monetization";
+import { bumpWorkspaceSyncSeq } from "./syncState";
+import {
+  cursorDeliveryInputValidator,
+  queueCursorDeliveryForPrincipal,
+  type CursorDeliveryInput,
+} from "./deliveries";
 
 const resultInput = v.object({
   resultId: v.string(),
@@ -39,6 +45,8 @@ type CloudBatchInput = {
   batchId: string;
   clientCreatedAt: number;
   results: CloudResultInput[];
+  autoReady?: boolean;
+  cursorDelivery?: CursorDeliveryInput;
 };
 
 async function insertBatchResults(
@@ -49,6 +57,7 @@ async function insertBatchResults(
   results: CloudBatchInput["results"],
   now: number,
   storageManaged: boolean,
+  syncSeq: number,
 ) {
   for (const result of results) {
     const objectKey = result.kind === "photo"
@@ -62,10 +71,11 @@ async function insertBatchResults(
       kind: result.kind,
       ...(result.text !== undefined ? { text: result.text } : {}),
       ...(result.format !== undefined ? { format: result.format } : {}),
-      ...(objectKey ? { objectKey } : {}),
+      ...(objectKey ? { objectKey, photoReady: false } : {}),
       ...(result.contentType ? { contentType: result.contentType } : {}),
       byteCount: result.byteCount,
       ...(result.checksum ? { checksum: result.checksum } : {}),
+      syncSeq,
       clientCreatedAt: result.clientCreatedAt,
       createdAt: now,
       ...(storageManaged ? { storageManaged: true, retentionTier: "free", retentionCheckAt: now + 24 * 60 * 60 * 1000, expiresAt: now + WORKSPACE_RETENTION_DAYS * 24 * 60 * 60 * 1000 } : {}),
@@ -126,7 +136,16 @@ async function putBatchForPrincipal(
       const existingIds = new Set(existingResults.map((item) => item.resultId));
       const appendedResults = normalizedResults.filter((result) => !existingIds.has(result.resultId));
       if (appendedResults.length === 0) {
-        return { batchId: existing.batchId, idempotent: true, status: existing.status };
+        const cursorDelivery = args.cursorDelivery
+          ? await queueCursorDeliveryForPrincipal(ctx, principal, args.cursorDelivery)
+          : undefined;
+        return {
+          batchId: existing.batchId,
+          idempotent: true,
+          status: existing.status,
+          ...(existing.syncSeq !== undefined ? { syncSeq: existing.syncSeq } : {}),
+          ...(cursorDelivery ? { cursorDelivery } : {}),
+        };
       }
       const policyForExisting = accountPolicy().workspace;
       for (const result of existingResults) {
@@ -142,6 +161,10 @@ async function putBatchForPrincipal(
       const addedBytes = appendedResults.reduce((sum, result) => sum + result.byteCount, 0);
       const now = Date.now();
       const storageManaged = await reserveWorkspaceStorage(ctx, workspace, appendedResults.length, addedBytes);
+      const syncSeq = await bumpWorkspaceSyncSeq(ctx, workspace._id);
+      const hasNewPhoto = appendedResults.some((result) => result.kind === "photo");
+      const canAutoReady = args.autoReady === true && !hasNewPhoto && existing.status === "ready";
+      const nextStatus = canAutoReady ? ("ready" as const) : ("uploading" as const);
       await insertBatchResults(
         ctx,
         workspace._id,
@@ -150,28 +173,43 @@ async function putBatchForPrincipal(
         appendedResults,
         now,
         storageManaged,
+        syncSeq,
       );
       await ctx.db.patch(existing._id, {
-        status: "uploading",
+        status: nextStatus,
         resultCount: existing.resultCount + appendedResults.length,
         byteCount: existing.byteCount + addedBytes,
+        syncSeq,
         updatedAt: now,
       });
-      return { batchId: args.batchId, idempotent: false, status: "uploading" as const };
+      const cursorDelivery = args.cursorDelivery
+        ? await queueCursorDeliveryForPrincipal(ctx, principal, args.cursorDelivery)
+        : undefined;
+      return {
+        batchId: args.batchId,
+        idempotent: false,
+        status: nextStatus,
+        syncSeq,
+        ...(cursorDelivery ? { cursorDelivery } : {}),
+      };
     }
 
     await assertResultsAreBatchCompatible(ctx, workspace._id, normalizedResults);
     const byteCount = normalizedResults.reduce((sum, result) => sum + result.byteCount, 0);
     const now = Date.now();
     const storageManaged = await reserveWorkspaceStorage(ctx, workspace, normalizedResults.length, byteCount);
+    const syncSeq = await bumpWorkspaceSyncSeq(ctx, workspace._id);
+    const hasPhoto = normalizedResults.some((result) => result.kind === "photo");
+    const initialStatus = args.autoReady === true && !hasPhoto ? ("ready" as const) : ("uploading" as const);
     await ctx.db.insert("resultBatches", {
       workspaceId: workspace._id,
       batchId: args.batchId,
       sourceDeviceId,
       clientCreatedAt: args.clientCreatedAt,
-      status: "uploading",
+      status: initialStatus,
       resultCount: args.results.length,
       byteCount,
+      syncSeq,
       createdAt: now,
       updatedAt: now,
     });
@@ -183,8 +221,18 @@ async function putBatchForPrincipal(
       normalizedResults,
       now,
       storageManaged,
+      syncSeq,
     );
-    return { batchId: args.batchId, idempotent: false, status: "uploading" as const };
+    const cursorDelivery = args.cursorDelivery
+      ? await queueCursorDeliveryForPrincipal(ctx, principal, args.cursorDelivery)
+      : undefined;
+    return {
+      batchId: args.batchId,
+      idempotent: false,
+      status: initialStatus,
+      syncSeq,
+      ...(cursorDelivery ? { cursorDelivery } : {}),
+    };
 }
 
 export const putBatchArgs = {
@@ -192,6 +240,8 @@ export const putBatchArgs = {
     batchId: v.string(),
     clientCreatedAt: v.number(),
     results: v.array(resultInput),
+    autoReady: v.optional(v.boolean()),
+    cursorDelivery: v.optional(cursorDeliveryInputValidator),
   };
 export const putBatchHandler = async (ctx: MutationCtx, args: ObjectType<typeof putBatchArgs>) => {
     const principal = await requireDevicePrincipal(ctx, args);
@@ -203,6 +253,8 @@ export const putGuestBatchArgs = {
     batchId: v.string(),
     clientCreatedAt: v.number(),
     results: v.array(resultInput),
+    autoReady: v.optional(v.boolean()),
+    cursorDelivery: v.optional(cursorDeliveryInputValidator),
   };
 export const putGuestBatchHandler = async (ctx: MutationCtx, args: ObjectType<typeof putGuestBatchArgs>) => {
     const principal = await requireGuestPrincipal(ctx, args);
@@ -228,12 +280,19 @@ async function markBatchReadyForPrincipal(
   }
   if (batch.status === "deleted") throw new ConvexError("Batch was deleted");
   // Retrying a finished batch stays idempotent.
-  if (batch.status === "ready") return { idempotent: true };
+  if (batch.status === "ready") return { idempotent: true, ...(batch.syncSeq !== undefined ? { syncSeq: batch.syncSeq } : {}) };
   const results = await ctx.db.query("scanResults").withIndex("by_workspaceId_and_batchId", q => q.eq("workspaceId", principal.workspace._id).eq("batchId", batchId)).take(500);
   const policy = accountPolicy().workspace;
   liveBatchResults(results, policy);
-  await ctx.db.patch(batch._id, { status: "ready", updatedAt: Date.now() });
-  return { idempotent: false };
+  const syncSeq = await bumpWorkspaceSyncSeq(ctx, principal.workspace._id);
+  const now = Date.now();
+  for (const row of results) {
+    if (row.kind === "photo" && row.deletedAt === undefined && row.photoReady !== true) {
+      await ctx.db.patch(row._id, { photoReady: true, syncSeq });
+    }
+  }
+  await ctx.db.patch(batch._id, { status: "ready", syncSeq, updatedAt: now });
+  return { idempotent: false, syncSeq };
 }
 
 export const markBatchReadyArgs = { ...credentialArgs, batchId: v.string() };
@@ -243,7 +302,8 @@ export const markBatchReadyHandler = async (ctx: MutationCtx, args: ObjectType<t
 
 export const markGuestBatchReadyArgs = { ...guestCredentialArgs, batchId: v.string() };
 export const markGuestBatchReadyHandler = async (ctx: MutationCtx, args: ObjectType<typeof markGuestBatchReadyArgs>) => {
-    return markBatchReadyForPrincipal(ctx, await requireGuestPrincipal(ctx, args), args.batchId);
+    const result = await markBatchReadyForPrincipal(ctx, await requireGuestPrincipal(ctx, args), args.batchId);
+    return { idempotent: result.idempotent };
   };
 
 export const listBatchesArgs = {};
@@ -276,16 +336,18 @@ export const listBatchResultsHandler = async (ctx: QueryCtx, args: ObjectType<ty
     return visible;
   };
 
-export const deleteWorkspaceResultsArgs = { resultIds: v.array(v.string()) };
-export const deleteWorkspaceResultsHandler = async (ctx: MutationCtx, args: ObjectType<typeof deleteWorkspaceResultsArgs>) => {
-    const workspace = await requireOrCreateAuthenticatedWorkspace(ctx);
-    const requestedIds = [...new Set(args.resultIds)].slice(0, 500);
+async function deleteWorkspaceResultsForWorkspace(
+  ctx: MutationCtx,
+  workspace: Doc<"workspaces">,
+  resultIds: string[],
+) {
+    const requestedIds = [...new Set(resultIds)].slice(0, 500);
     const now = Date.now();
     const policy = accountPolicy().workspace;
     const affectedBatches = new Map<string, { resultCount: number; byteCount: number }>();
     const deletedIds: string[] = [];
     const newlyDeletedIds: string[] = [];
-    let deleted = 0;
+    const toDelete: Doc<"scanResults">[] = [];
     let idempotent = 0;
     for (const resultId of requestedIds) {
       const result = await ctx.db
@@ -300,10 +362,17 @@ export const deleteWorkspaceResultsHandler = async (ctx: MutationCtx, args: Obje
         idempotent += 1;
         continue;
       }
-      await ctx.db.patch(result._id, { deletedAt: now, ...(result.storageManaged ? { purgeAfter: now + WORKSPACE_UNDO_MS, retentionCheckAt: undefined, ...(resultExpiredForPolicy(result, policy, now) ? { expiresAt: now } : { expiresAt: undefined }) } : {}) });
+      toDelete.push(result);
+    }
+    const syncSeq = toDelete.length > 0 ? await bumpWorkspaceSyncSeq(ctx, workspace._id) : undefined;
+    for (const result of toDelete) {
+      await ctx.db.patch(result._id, {
+        deletedAt: now,
+        syncSeq,
+        ...(result.storageManaged ? { purgeAfter: now + WORKSPACE_UNDO_MS, retentionCheckAt: undefined, ...(resultExpiredForPolicy(result, policy, now) ? { expiresAt: now } : { expiresAt: undefined }) } : {}),
+      });
       if (result.storageManaged) await adjustWorkspaceStorage(ctx, workspace._id, -1, 0);
-      newlyDeletedIds.push(resultId);
-      deleted += 1;
+      newlyDeletedIds.push(result.resultId);
       const adjustment = affectedBatches.get(result.batchId) ?? { resultCount: 0, byteCount: 0 };
       adjustment.resultCount += 1;
       adjustment.byteCount += result.byteCount;
@@ -320,23 +389,39 @@ export const deleteWorkspaceResultsHandler = async (ctx: MutationCtx, args: Obje
       await ctx.db.patch(batch._id, {
         resultCount: Math.max(0, batch.resultCount - adjustment.resultCount),
         byteCount: Math.max(0, batch.byteCount - adjustment.byteCount),
+        syncSeq,
         updatedAt: now,
       });
     }
     return {
       deletedIds,
       newlyDeletedIds,
-      deleted,
+      deleted: newlyDeletedIds.length,
       idempotent,
       requested: requestedIds.length,
       revision: now,
+      ...(syncSeq !== undefined ? { syncSeq } : {}),
     };
+}
+
+export const deleteWorkspaceResultsArgs = { resultIds: v.array(v.string()) };
+export const deleteWorkspaceResultsHandler = async (ctx: MutationCtx, args: ObjectType<typeof deleteWorkspaceResultsArgs>) => {
+    const workspace = await requireOrCreateAuthenticatedWorkspace(ctx);
+    return deleteWorkspaceResultsForWorkspace(ctx, workspace, args.resultIds);
   };
 
-export const restoreWorkspaceResultsArgs = { resultIds: v.array(v.string()) };
-export const restoreWorkspaceResultsHandler = async (ctx: MutationCtx, args: ObjectType<typeof restoreWorkspaceResultsArgs>) => {
-    const workspace = await requireOrCreateAuthenticatedWorkspace(ctx);
-    const requestedIds = [...new Set(args.resultIds)].slice(0, 500);
+export const deleteWorkspaceResultsForDeviceArgs = { ...credentialArgs, resultIds: v.array(v.string()) };
+export const deleteWorkspaceResultsForDeviceHandler = async (ctx: MutationCtx, args: ObjectType<typeof deleteWorkspaceResultsForDeviceArgs>) => {
+    const { workspace } = await requireDevicePrincipal(ctx, args);
+    return deleteWorkspaceResultsForWorkspace(ctx, workspace, args.resultIds);
+  };
+
+async function restoreWorkspaceResultsForWorkspace(
+  ctx: MutationCtx,
+  workspace: Doc<"workspaces">,
+  resultIds: string[],
+) {
+    const requestedIds = [...new Set(resultIds)].slice(0, 500);
     const matches: Array<Doc<"scanResults">> = [];
     const now = Date.now();
     const policy = accountPolicy().workspace;
@@ -361,9 +446,14 @@ export const restoreWorkspaceResultsHandler = async (ctx: MutationCtx, args: Obj
       if (workspaceLifecycleEnabled()) await reserveWorkspaceStorage(ctx, workspace, managedCount, 0);
       else await adjustWorkspaceStorage(ctx, workspace._id, managedCount, 0);
     }
+    const syncSeq = matches.length > 0 ? await bumpWorkspaceSyncSeq(ctx, workspace._id) : undefined;
     const affectedBatches = new Map<string, { resultCount: number; byteCount: number }>();
     for (const result of matches) {
-      await ctx.db.patch(result._id, { deletedAt: undefined, ...(result.storageManaged ? { purgeAfter: undefined, retentionCheckAt: now + 24 * 60 * 60 * 1000 } : {}) });
+      await ctx.db.patch(result._id, {
+        deletedAt: undefined,
+        syncSeq,
+        ...(result.storageManaged ? { purgeAfter: undefined, retentionCheckAt: now + 24 * 60 * 60 * 1000 } : {}),
+      });
       newlyRestoredIds.push(result.resultId);
       const adjustment = affectedBatches.get(result.batchId) ?? { resultCount: 0, byteCount: 0 };
       adjustment.resultCount += 1;
@@ -381,6 +471,7 @@ export const restoreWorkspaceResultsHandler = async (ctx: MutationCtx, args: Obj
       await ctx.db.patch(batch._id, {
         resultCount: batch.resultCount + adjustment.resultCount,
         byteCount: batch.byteCount + adjustment.byteCount,
+        syncSeq,
         updatedAt: now,
       });
     }
@@ -391,5 +482,18 @@ export const restoreWorkspaceResultsHandler = async (ctx: MutationCtx, args: Obj
       idempotent: restoredIds.length - newlyRestoredIds.length,
       requested: requestedIds.length,
       revision: now,
+      ...(syncSeq !== undefined ? { syncSeq } : {}),
     };
+}
+
+export const restoreWorkspaceResultsArgs = { resultIds: v.array(v.string()) };
+export const restoreWorkspaceResultsHandler = async (ctx: MutationCtx, args: ObjectType<typeof restoreWorkspaceResultsArgs>) => {
+    const workspace = await requireOrCreateAuthenticatedWorkspace(ctx);
+    return restoreWorkspaceResultsForWorkspace(ctx, workspace, args.resultIds);
+  };
+
+export const restoreWorkspaceResultsForDeviceArgs = { ...credentialArgs, resultIds: v.array(v.string()) };
+export const restoreWorkspaceResultsForDeviceHandler = async (ctx: MutationCtx, args: ObjectType<typeof restoreWorkspaceResultsForDeviceArgs>) => {
+    const { workspace } = await requireDevicePrincipal(ctx, args);
+    return restoreWorkspaceResultsForWorkspace(ctx, workspace, args.resultIds);
   };

@@ -35,8 +35,9 @@ function post(t: ReturnType<typeof convexTest>, path: string, body: unknown) {
 async function requestSignIn(t: ReturnType<typeof convexTest>, address = email) {
   const response = await post(t, "/api/mobile/sign-in/request", { email: address });
   expect(response.status).toBe(200);
-  const body = await response.json() as { requestSecret: string; expiresAt: number };
-  expect(Object.keys(body).sort()).toEqual(["expiresAt", "requestSecret"]);
+  const body = await response.json() as { requestSecret: string; expiresAt: number; expiresInMs: number };
+  expect(Object.keys(body).sort()).toEqual(["expiresAt", "expiresInMs", "requestSecret"]);
+  expect(body.expiresInMs).toBe(5 * 60 * 1000);
   return body.requestSecret;
 }
 
@@ -173,15 +174,107 @@ test("invalid emails are rejected before touching Clerk", async () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-test("expired requests are swept and cannot be redeemed", async () => {
+test("expired requests are expired right on schedule and cannot be redeemed", async () => {
   vi.useFakeTimers();
   const t = convexTest(schema, modules);
   const requestSecret = await requestSignIn(t);
   const chrome = t.withIdentity({ subject: userId });
   const [pending] = await chrome.query(api.mobileSignIn.pendingForComputer, {});
-  const code = codeFrom((await chrome.mutation(api.mobileSignIn.issueQr, { requestId: pending.requestId })).qrCodeUrl);
+  const issued = await chrome.mutation(api.mobileSignIn.issueQr, { requestId: pending.requestId });
+  expect(issued.expiresInMs).toBeGreaterThan(0);
+  const code = codeFrom(issued.qrCodeUrl);
   vi.advanceTimersByTime(5 * 60 * 1000 + 1);
-  expect(await t.mutation(internal.mobileSignIn.sweep, {})).toEqual({ expired: 1, deleted: 0 });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await chrome.query(api.mobileSignIn.pendingForComputer, {})).toEqual([]);
   expect((await post(t, "/api/mobile/sign-in/redeem", { requestSecret, code })).status).toBe(410);
+});
+
+test("sweep remains a safety net for un-expired pending rows and deletes 24h tombstones", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("mobileSignInRequests", {
+      requestSecretHash: "stale-pending",
+      emailHash: "stale-email",
+      status: "pending",
+      createdAt: now - 10 * 60 * 1000,
+      expiresAt: now - 1000,
+    });
+    await ctx.db.insert("mobileSignInRequests", {
+      requestSecretHash: "old-closed",
+      emailHash: "stale-email",
+      status: "expired",
+      createdAt: now - 25 * 60 * 60 * 1000,
+      expiresAt: now - 24 * 60 * 60 * 1000,
+      closedAt: now - 24 * 60 * 60 * 1000,
+    });
+  });
+  expect(await t.mutation(internal.mobileSignIn.sweep, {})).toEqual({ expired: 1, deleted: 1 });
+});
+
+test("phone cancel closes the pending request immediately in Chrome", async () => {
+  const t = convexTest(schema, modules);
+  const requestSecret = await requestSignIn(t);
+  const chrome = t.withIdentity({ subject: userId });
+  expect(await chrome.query(api.mobileSignIn.pendingForComputer, {})).toHaveLength(1);
+
+  const cancelled = await post(t, "/api/mobile/sign-in/cancel", { requestSecret });
+  expect(cancelled.status).toBe(200);
+  expect(await cancelled.json()).toEqual({ cancelled: true });
+  expect(await chrome.query(api.mobileSignIn.pendingForComputer, {})).toEqual([]);
+
+  const again = await post(t, "/api/mobile/sign-in/cancel", { requestSecret });
+  expect(again.status).toBe(200);
+  expect(await again.json()).toEqual({ cancelled: false });
+});
+
+test("transient Clerk 503 during request does not burn rate-limit slots", async () => {
+  const t = convexTest(schema, modules);
+  let failLookup = true;
+  fetchMock.mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.startsWith("https://api.clerk.com/v1/users?")) {
+      if (failLookup) return new Response("unavailable", { status: 503 });
+      return Response.json(users);
+    }
+    if (url === `https://api.clerk.com/v1/users/${userId}`) return Response.json(user);
+    if (url === "https://api.clerk.com/v1/sign_in_tokens") return Response.json({ token: "one-use-ticket", user_id: userId, status: "pending" });
+    throw new Error(`unexpected URL ${url}`);
+  });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const res = await post(t, "/api/mobile/sign-in/request", { email });
+    expect(res.status).toBe(503);
+  }
+  failLookup = false;
+  await requestSignIn(t);
+  expect(await t.withIdentity({ subject: userId }).query(api.mobileSignIn.pendingForComputer, {})).toHaveLength(1);
+});
+
+test("transient Clerk 503 during redeem leaves the QR request retryable", async () => {
+  const t = convexTest(schema, modules);
+  const requestSecret = await requestSignIn(t);
+  const chrome = t.withIdentity({ subject: userId });
+  const [pending] = await chrome.query(api.mobileSignIn.pendingForComputer, {});
+  const code = codeFrom((await chrome.mutation(api.mobileSignIn.issueQr, { requestId: pending.requestId })).qrCodeUrl);
+
+  let failMint = true;
+  fetchMock.mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === `https://api.clerk.com/v1/users/${userId}`) return Response.json(user);
+    if (url === "https://api.clerk.com/v1/sign_in_tokens") {
+      if (failMint) return new Response("unavailable", { status: 503 });
+      return Response.json({ token: "retried-ticket", user_id: userId, status: "pending" });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+
+  const failed = await post(t, "/api/mobile/sign-in/redeem", { requestSecret, code });
+  expect(failed.status).toBe(503);
+  expect(await chrome.query(api.mobileSignIn.pendingForComputer, {})).toHaveLength(1);
+
+  failMint = false;
+  const retried = await post(t, "/api/mobile/sign-in/redeem", { requestSecret, code });
+  expect(retried.status).toBe(200);
+  expect(await retried.json()).toEqual({ ticket: "retried-ticket" });
+  expect(await chrome.query(api.mobileSignIn.pendingForComputer, {})).toEqual([]);
 });

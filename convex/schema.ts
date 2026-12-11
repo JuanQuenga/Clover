@@ -65,6 +65,20 @@ export default defineSchema({
     editedAt: v.number(),
     updatedBy: v.string(),
   }).index("by_shop_and_field", ["shop", "field"]),
+  /**
+   * Store-scoped cache of front-of-house Retail items (pre-user-hidden filtering)
+   * so opening Retail on any computer uses a fast incremental `updated_at` delta
+   * instead of re-scanning up to 5,000 products on every open.
+   */
+  shopifyFrontInventoryCache: defineTable({
+    shop: v.string(),
+    itemsJson: v.string(),
+    scannedProducts: v.number(),
+    truncated: v.boolean(),
+    canWrite: v.boolean(),
+    syncedAt: v.number(),
+    fullSyncedAt: v.number(),
+  }).index("by_shop", ["shop"]),
   /** The toolbar name and icon an account picked, as JSON, applied on every computer it signs in to. */
   extensionBrandPrefs: defineTable({
     ownerTokenIdentifier: v.string(),
@@ -100,6 +114,13 @@ export default defineSchema({
     workspaceId: v.id("workspaces"),
     recordCount: v.number(),
     byteCount: v.number(),
+  }).index("by_workspaceId", ["workspaceId"]),
+  // Monotonic per-workspace change watermark so clients hold one tiny reactive
+  // subscription instead of keeping every snapshot page subscribed across auth refreshes.
+  workspaceSyncState: defineTable({
+    workspaceId: v.id("workspaces"),
+    seq: v.number(),
+    minAvailableSeq: v.number(),
   }).index("by_workspaceId", ["workspaceId"]),
 
   workspaceEnrollments: defineTable({
@@ -172,7 +193,8 @@ export default defineSchema({
   })
     .index("by_workspaceId_and_draftId", ["workspaceId", "draftId"])
     .index("by_workspaceId_targetDeviceId_targetRegistration_expires", ["workspaceId", "targetDeviceId", "targetRegistrationId", "expiresAt"])
-    .index("by_targetDeviceId_and_expiresAt", ["targetDeviceId", "expiresAt"]),
+    .index("by_targetDeviceId_and_expiresAt", ["targetDeviceId", "expiresAt"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   resultBatches: defineTable({
     workspaceId: v.id("workspaces"),
@@ -182,11 +204,13 @@ export default defineSchema({
     status: v.union(v.literal("uploading"), v.literal("ready"), v.literal("deleted")),
     resultCount: v.number(),
     byteCount: v.number(),
+    syncSeq: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_workspaceId", ["workspaceId"])
-    .index("by_workspaceId_and_batchId", ["workspaceId", "batchId"]),
+    .index("by_workspaceId_and_batchId", ["workspaceId", "batchId"])
+    .index("by_workspaceId_and_syncSeq", ["workspaceId", "syncSeq"]),
 
   scanResults: defineTable({
     workspaceId: v.id("workspaces"),
@@ -207,12 +231,15 @@ export default defineSchema({
     objectPurgedAt: v.optional(v.number()),
     checksum: v.optional(v.string()),
     deletedAt: v.optional(v.number()),
+    photoReady: v.optional(v.boolean()),
+    syncSeq: v.optional(v.number()),
     clientCreatedAt: v.number(),
     createdAt: v.number(),
   })
     .index("by_workspaceId", ["workspaceId"])
     .index("by_workspaceId_and_batchId", ["workspaceId", "batchId"])
     .index("by_workspaceId_and_resultId", ["workspaceId", "resultId"])
+    .index("by_workspaceId_and_syncSeq", ["workspaceId", "syncSeq"])
     .index("by_retentionCheckAt", ["retentionCheckAt"])
     .index("by_purgeAfter", ["purgeAfter"])
     .index("by_objectPurgedAt", ["objectPurgedAt"]),

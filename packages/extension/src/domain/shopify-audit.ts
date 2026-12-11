@@ -57,17 +57,18 @@ export function auditRangeInComputerTimezone(days: ShopifyAuditDays = 1, now = n
 
 export const yesterdayInComputerTimezone = (now = new Date()) => auditRangeInComputerTimezone(1, now);
 
+const SHOPIFY_ADMIN_URL_PREFIX_CACHE = new Map<string, string>();
+const DIGITS_ONLY = /^\d+$/;
+
 export function validShopifyAdminProductUrl(value: string, shop: string): boolean {
-  try {
-    const url = new URL(value);
+  let prefix = SHOPIFY_ADMIN_URL_PREFIX_CACHE.get(shop);
+  if (prefix === undefined) {
     const slug = shop.replace(/\.myshopify\.com$/, "");
-    return url.protocol === "https:"
-      && url.hostname === "admin.shopify.com"
-      && new RegExp(`^/store/${encodeURIComponent(slug)}/products/\\d+$`).test(url.pathname)
-      && !url.username && !url.password && !url.search && !url.hash;
-  } catch {
-    return false;
+    prefix = `https://admin.shopify.com/store/${encodeURIComponent(slug)}/products/`;
+    SHOPIFY_ADMIN_URL_PREFIX_CACHE.set(shop, prefix);
   }
+  if (!value.startsWith(prefix)) return false;
+  return DIGITS_ONLY.test(value.slice(prefix.length));
 }
 
 export function normalizeShopifyShopInput(value: string): string | null {

@@ -15,18 +15,35 @@ import {
 const createRequest = makeFunctionReference<
   "mutation",
   { emailHash: string; requestSecretHash: string },
-  { limited: false; requestId: Id<"mobileSignInRequests">; expiresAt: number } | { limited: true; retryAfterSeconds: number }
+  { limited: false; requestId: Id<"mobileSignInRequests">; expiresAt: number; expiresInMs: number }
+    | { limited: true; retryAfterSeconds: number }
 >("mobileSignIn:createRequest");
 const attachAccount = makeFunctionReference<
   "mutation",
   { requestId: Id<"mobileSignInRequests">; clerkUserId: string; mfaRequired: boolean },
   null
 >("mobileSignIn:attachAccount");
+const cancelFailedRequest = makeFunctionReference<
+  "mutation",
+  { requestId: Id<"mobileSignInRequests"> },
+  null
+>("mobileSignIn:cancelFailedRequest");
+const cancelBySecret = makeFunctionReference<
+  "mutation",
+  { requestSecretHash: string },
+  boolean
+>("mobileSignIn:cancelBySecret");
 const consume = makeFunctionReference<
   "mutation",
   { requestSecretHash: string; codeHash: string },
-  { ok: true; clerkUserId: string } | { ok: false; error: "request_expired" | "invalid_code" }
+  { ok: true; requestId: Id<"mobileSignInRequests">; clerkUserId: string }
+    | { ok: false; error: "request_expired" | "invalid_code" }
 >("mobileSignIn:consume");
+const reopenAfterUpstreamError = makeFunctionReference<
+  "mutation",
+  { requestId: Id<"mobileSignInRequests"> },
+  boolean
+>("mobileSignIn:reopenAfterUpstreamError");
 
 async function jsonBody(request: Request): Promise<Record<string, unknown> | null> {
   if (request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") return null;
@@ -73,10 +90,29 @@ export const mobileSignInRequestHandler = httpAction(async (ctx, request) => {
     }
   } catch (error) {
     if (!(error instanceof ClerkBackendError)) throw error;
+    // Remove the unattached row so a transient Clerk outage does not burn the
+    // user's rate-limit budget.
+    await ctx.runMutation(cancelFailedRequest, { requestId: created.requestId }).catch(() => undefined);
     // Clerk being down is not a secret; let the phone retry.
     return jsonResponse({ error: "upstream_unavailable" }, 503);
   }
-  return jsonResponse({ requestSecret, expiresAt: created.expiresAt });
+  return jsonResponse({
+    requestSecret,
+    expiresAt: created.expiresAt,
+    expiresInMs: created.expiresInMs,
+  });
+});
+
+// POST /api/mobile/sign-in/cancel { requestSecret } -> { cancelled }
+export const mobileSignInCancelHandler = httpAction(async (ctx, request) => {
+  if (request.method === "OPTIONS") return emptyResponse();
+  const body = await jsonBody(request);
+  const requestSecret = boundedString(body?.requestSecret, 128);
+  if (!requestSecret) return jsonResponse({ error: "invalid_request" }, 400);
+  const cancelled = await ctx.runMutation(cancelBySecret, {
+    requestSecretHash: await sha256Hex(requestSecret),
+  });
+  return jsonResponse({ cancelled });
 });
 
 // POST /api/mobile/sign-in/redeem { requestSecret, code } -> { ticket }
@@ -103,6 +139,8 @@ export const mobileSignInRedeemHandler = httpAction(async (ctx, request) => {
     return jsonResponse({ ticket: await mintSignInTicket(result.clerkUserId, secret) });
   } catch (error) {
     if (!(error instanceof ClerkBackendError)) throw error;
+    // Reopen the request so a transient Clerk 503 does not burn the user's QR.
+    await ctx.runMutation(reopenAfterUpstreamError, { requestId: result.requestId }).catch(() => undefined);
     return jsonResponse({ error: "upstream_unavailable" }, 503);
   }
 });

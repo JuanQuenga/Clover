@@ -73,8 +73,12 @@ test("the QR code is read from the URL fragment and redeemed with this phone's r
   assert.match(store, /signInPath = "\/app-sign-in"/);
   assert.match(store, /apiClient\.redeem\(requestSecret: requestSecret, code: code\)/);
   assert.match(store, /clerk\.auth\.signInWithTicket\(ticket\)/);
-  // The request secret lives only in memory, never in UserDefaults.
+  // The request secret lives in memory / Keychain, never in UserDefaults.
   assert.doesNotMatch(store, /defaults\.set\(requestSecret/);
+  assert.match(store, /QRSignInKeychain/);
+  assert.match(store, /api\/mobile\/sign-in\/cancel/);
+  assert.match(store, /clerk\.refreshEnvironment\(\)/);
+  assert.match(read("Volt/Views/QRSignInView.swift"), /DispatchQueue\(label: "com\.volt\.qrSignIn\.camera"\)/);
 });
 
 test("the sign-in screen offers QR sign-in from Chrome", () => {

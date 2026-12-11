@@ -203,7 +203,10 @@ export function ShopifyFloorPage() {
   const items = useMemo(() => (state.kind === "ready" ? state.inventory.items : []), [state]);
   const view = useMemo(() => selectFloor(items, { fixture, query }, locations), [items, fixture, query, locations]);
   /** Every fixture on the floor (filters ignored), so hidden fixtures keep their place in the order. */
-  const allUnits = useMemo(() => buildFloor(items, items, locations).flatMap((group) => group.units), [items, locations]);
+  const allUnits = useMemo(
+    () => (fixture === "all" && !query.trim() ? view.units : buildFloor(items, items, locations).flatMap((group) => group.units)),
+    [fixture, query, view.units, items, locations],
+  );
   /** Shown units, with each shelf's items in the store's saved visual order. */
   const orderedUnits = useMemo(() => applyShelfOrders(view.units, layout.shelves), [view.units, layout.shelves]);
   const visibleUnits = useMemo(() => new Map(orderedUnits.map((unit) => [unit.id, unit])), [orderedUnits]);
@@ -229,7 +232,12 @@ export function ShopifyFloorPage() {
   const latest = useRef({ visibleUnits, laneOrder: savedLaneOrder });
   latest.current = { visibleUnits, laneOrder: savedLaneOrder };
   const value = useMemo(() => floorValue(items), [items]);
-  const shelfCodes = useMemo(() => listFloorShelfCodes(items, locations), [items, locations]);
+  // Derived directly from allUnits instead of running a 3rd full buildFloor().
+  const shelfCodes = useMemo(
+    () => allUnits.flatMap((unit) => unit.rows.map((row) => row.code)),
+    [allUnits],
+  );
+  const handleAddToShelf = useCallback((code: string) => setDrawerShelf(code), []);
   const typeCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const item of items) {
@@ -874,7 +882,7 @@ export function ShopifyFloorPage() {
                           blockedTargetCode={blockedTargetCode}
                           key={unit.id}
                           loading={!ready}
-                          onAddToShelf={(code) => setDrawerShelf(code)}
+                          onAddToShelf={handleAddToShelf}
                           onItemPointerDown={handleItemPointerDown}
                           onMoveFixture={ready ? handleMoveLane : undefined}
                           onReorderPointerDown={ready ? handleLanePointerDown : undefined}
@@ -893,14 +901,14 @@ export function ShopifyFloorPage() {
         )}
       </div>
 
-      {shop && (
+      {shop && drawerShelf !== null && (
         <AddFromInventoryDrawer
           canWrite={canWrite}
           floorItems={items}
           initialShelf={drawerShelf ?? shelfCodes[0] ?? "S1R1"}
           onClose={() => setDrawerShelf(null)}
           onPlaceItem={handlePlaceFromInventory}
-          open={drawerShelf !== null}
+          open={true}
           shelfCodes={shelfCodes}
           shop={shop}
         />

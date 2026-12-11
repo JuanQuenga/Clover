@@ -120,6 +120,7 @@ export function createCloudWorkspaceController(options: ControllerOptions) {
     const generation = snapshotGeneration;
     const currentEpoch = account.epoch;
     account = { kind: "unconfirmed", epoch: currentEpoch };
+    await options.handleSignInRequests?.([]);
     await sync.bindAccount(subject, { isCurrent: () => generation === snapshotGeneration });
     if (generation !== snapshotGeneration) throw new Error("stale_workspace_account_confirmation");
     account = { kind: "confirmed", epoch: currentEpoch, subject };
@@ -310,6 +311,7 @@ export function createCloudWorkspaceController(options: ControllerOptions) {
     handleAccountSessionChanged: async () => {
       snapshotGeneration += 1;
       account = { kind: "unconfirmed", epoch: crypto.randomUUID() };
+      await options.handleSignInRequests?.([]);
       const ready = await options.ensureOffscreenDocument();
       if (ready) await startSubscriptions(true);
       return ready;

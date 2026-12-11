@@ -77,6 +77,12 @@ async function exchangeIdToken(shop: string, idToken: string) {
 }
 
 async function installationAccess(ctx: ActionCtx, shop: string, idToken: string): Promise<{ row: Installation; access: string }> {
+  // Read first: when a valid token is already stored, avoid running the
+  // beginExchange write mutation on every embedded admin request.
+  const existing = await ctx.runQuery(read, { shop });
+  if (existing?.encryptedAccessToken && existing.expiresAt && existing.expiresAt > Date.now() + 60_000) {
+    return { row: existing, access: await decryptToken(existing.encryptedAccessToken, `embedded|${shop}`) };
+  }
   const exchangeNonce = nonce();
   const state = await ctx.runMutation(beginExchange, { shop, nonce: exchangeNonce });
   if (state === "leased") throw new AdminApiError(409, "Shopify is connecting. Try again shortly.");

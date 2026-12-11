@@ -44,8 +44,15 @@ struct ScanResult: Identifiable, Equatable {
     var imageData: Data?
     /// Photo restored from disk at launch; read on demand so history never holds every photo in memory.
     var photoURL: URL?
+    /// Server-side result identifier when synced from another device or non-UUID source.
+    var remoteResultId: String?
+    /// Workspace device that originally captured this result, if synced from cloud.
+    var sourceDeviceId: String?
+    /// True when the photo lives in cloud storage and can be fetched on demand.
+    var isRemotePhoto: Bool
 
-    var hasPhoto: Bool { imageData != nil || photoURL != nil }
+    var hasPhoto: Bool { imageData != nil || photoURL != nil || isRemotePhoto }
+    var serverResultId: String { remoteResultId ?? id.uuidString.lowercased() }
 
     func loadPhotoData() -> Data? {
         imageData ?? photoURL.flatMap { try? Data(contentsOf: $0) }
@@ -61,7 +68,10 @@ struct ScanResult: Identifiable, Equatable {
         deliveryState: DeliveryState = .saved,
         imageData: Data? = nil,
         photoURL: URL? = nil,
-        batchId: String? = nil
+        batchId: String? = nil,
+        remoteResultId: String? = nil,
+        sourceDeviceId: String? = nil,
+        isRemotePhoto: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -73,5 +83,8 @@ struct ScanResult: Identifiable, Equatable {
         self.imageData = imageData
         self.photoURL = photoURL
         self.batchId = batchId
+        self.remoteResultId = remoteResultId
+        self.sourceDeviceId = sourceDeviceId
+        self.isRemotePhoto = isRemotePhoto
     }
 }

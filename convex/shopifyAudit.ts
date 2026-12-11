@@ -3,7 +3,7 @@ import { makeFunctionReference } from "convex/server";
 import { action, mutation, query, type ActionCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { connectionFor, MAX_HIDDEN_PRODUCTS, MAX_SHOPIFY_STORES, removeConnection } from "./shopifyStore";
-import { auditRange, decryptToken, encryptToken, exchangeToken, fetchFrontInventory, fetchProductDetails, fetchSearchProducts, fetchYesterday, MAX_COMPARE_PRODUCTS, nonce, nonceHash, productSearchQuery, requiredEnv, shopDomain, storeAad, updateVariantFrontLocation, type FrontInventory, type Product, type ProductDetails, type SearchProduct, type UpdatedFrontLocation } from "./shopifyHelpers";
+import { auditRange, decryptToken, encryptToken, exchangeToken, fetchFrontInventory, fetchFrontInventoryDelta, fetchProductDetails, fetchSearchProducts, fetchYesterday, MAX_COMPARE_PRODUCTS, MAX_FRONT_ITEMS, nonce, nonceHash, productSearchQuery, requiredEnv, shopDomain, storeAad, updateVariantFrontLocation, type FrontInventory, type FrontItem, type Product, type ProductDetails, type SearchProduct, type UpdatedFrontLocation } from "./shopifyHelpers";
 
 const begin = makeFunctionReference<"mutation", { ownerTokenIdentifier: string; shop: string; state: string; browserNonceHash: string }, null>("shopifyStore:begin");
 const read = makeFunctionReference<"query", { ownerTokenIdentifier: string; shop?: string }, Doc<"shopifyStores"> | null>("shopifyStore:read");
@@ -115,9 +115,36 @@ export const productDetails = action({
     return withShopifyAccess(ctx, args.shop, async (shop, access) => ({ shop, products: await fetchProductDetails(shop, access, args.productIds) }));
   },
 });
+const FRONT_CACHE_HOT_MS = 15_000;
+const FRONT_CACHE_FULL_TTL_MS = 60 * 60 * 1000;
+const FRONT_DELTA_OVERLAP_MS = 60_000;
+
+type StoredFrontCache = {
+  shop: string;
+  itemsJson: string;
+  scannedProducts: number;
+  truncated: boolean;
+  canWrite: boolean;
+  syncedAt: number;
+  fullSyncedAt: number;
+};
+
+const readFrontCache = makeFunctionReference<"query", { shop: string }, StoredFrontCache | null>("shopifyStore:readFrontInventoryCache");
+const writeFrontCache = makeFunctionReference<"mutation", StoredFrontCache, null>("shopifyStore:writeFrontInventoryCache");
+const touchFrontCache = makeFunctionReference<
+  "mutation",
+  { shop: string; syncedAt: number; canWrite: boolean },
+  null
+>("shopifyStore:touchFrontInventoryCache");
+const patchFrontCacheItem = makeFunctionReference<
+  "mutation",
+  { shop: string; variantId: string; sku: string; locationCode: string },
+  null
+>("shopifyStore:patchFrontInventoryItem");
+
 /** In-stock products shelved in the front of the store, found by the location code at the end of their SKU. */
 export const listFrontInventory = action({
-  args: { shop: v.optional(v.string()) },
+  args: { shop: v.optional(v.string()), forceFull: v.optional(v.boolean()) },
   returns: v.object({
     shop: v.string(),
     truncated: v.boolean(),
@@ -130,8 +157,82 @@ export const listFrontInventory = action({
     })),
   }),
   handler: async (ctx, args): Promise<FrontInventory> => withShopifyAccess(ctx, args.shop, async (shop, access, owner) => {
-    const hidden = new Set(await ctx.runQuery(hiddenProductIds, { ownerTokenIdentifier: owner, shop }));
-    return fetchFrontInventory(shop, access, hidden);
+    const [hiddenList, cached] = await Promise.all([
+      ctx.runQuery(hiddenProductIds, { ownerTokenIdentifier: owner, shop }),
+      ctx.runQuery(readFrontCache, { shop }),
+    ]);
+    const hidden = new Set(hiddenList);
+    const now = Date.now();
+    if (!args.forceFull && cached && !cached.truncated && now - cached.fullSyncedAt < FRONT_CACHE_FULL_TTL_MS) {
+      let cachedItems: FrontItem[] | null = null;
+      try {
+        const parsed = JSON.parse(cached.itemsJson) as unknown;
+        if (Array.isArray(parsed)) cachedItems = parsed as FrontItem[];
+      } catch {
+        cachedItems = null;
+      }
+      if (cachedItems) {
+        if (now - cached.syncedAt < FRONT_CACHE_HOT_MS) {
+          return {
+            shop,
+            items: cachedItems.filter((item) => !hidden.has(item.id)),
+            truncated: cached.truncated,
+            scannedProducts: cached.scannedProducts,
+            canWrite: cached.canWrite,
+          };
+        }
+        const sinceIso = new Date(Math.max(0, cached.syncedAt - FRONT_DELTA_OVERLAP_MS)).toISOString();
+        const delta = await fetchFrontInventoryDelta(shop, access, sinceIso);
+        if (!delta.truncated) {
+          if (delta.touchedProductIds.length === 0 && delta.items.length === 0) {
+            await ctx.runMutation(touchFrontCache, { shop, syncedAt: now, canWrite: delta.canWrite });
+            return {
+              shop,
+              items: cachedItems.filter((item) => !hidden.has(item.id)),
+              truncated: cached.truncated,
+              scannedProducts: cached.scannedProducts,
+              canWrite: delta.canWrite,
+            };
+          }
+          const touched = new Set(delta.touchedProductIds);
+          const merged = [
+            ...cachedItems.filter((item) => !touched.has(item.id)),
+            ...delta.items,
+          ].slice(0, MAX_FRONT_ITEMS);
+          await ctx.runMutation(writeFrontCache, {
+            shop,
+            itemsJson: JSON.stringify(merged),
+            scannedProducts: Math.max(cached.scannedProducts, merged.length),
+            truncated: merged.length >= MAX_FRONT_ITEMS,
+            canWrite: delta.canWrite,
+            syncedAt: now,
+            fullSyncedAt: cached.fullSyncedAt,
+          });
+          return {
+            shop,
+            items: merged.filter((item) => !hidden.has(item.id)),
+            truncated: merged.length >= MAX_FRONT_ITEMS,
+            scannedProducts: Math.max(cached.scannedProducts, merged.length),
+            canWrite: delta.canWrite,
+          };
+        }
+      }
+    }
+    // Full scan caches store-wide items (unhidden) so every staff member shares one cache.
+    const full = await fetchFrontInventory(shop, access, new Set());
+    await ctx.runMutation(writeFrontCache, {
+      shop,
+      itemsJson: JSON.stringify(full.items),
+      scannedProducts: full.scannedProducts,
+      truncated: full.truncated,
+      canWrite: full.canWrite,
+      syncedAt: now,
+      fullSyncedAt: now,
+    });
+    return {
+      ...full,
+      items: full.items.filter((item) => !hidden.has(item.id)),
+    };
   }),
 });
 /** Moves or places a product variant on a front-of-house shelf by updating its SKU suffix in Shopify. */
@@ -149,13 +250,20 @@ export const setFrontItemLocation = action({
     sku: v.string(),
     locationCode: v.string(),
   }),
-  handler: async (ctx, args): Promise<UpdatedFrontLocation> => withShopifyAccess(ctx, args.shop, (shop, access) =>
-    updateVariantFrontLocation(shop, access, {
+  handler: async (ctx, args): Promise<UpdatedFrontLocation> => withShopifyAccess(ctx, args.shop, async (shop, access) => {
+    const updated = await updateVariantFrontLocation(shop, access, {
       productId: args.productId,
       variantId: args.variantId,
       locationCode: args.locationCode,
-    }),
-  ),
+    });
+    await ctx.runMutation(patchFrontCacheItem, {
+      shop,
+      variantId: updated.variantId,
+      sku: updated.sku,
+      locationCode: updated.locationCode,
+    }).catch(() => undefined);
+    return updated;
+  }),
 });
 export const listHiddenProducts = query({
   args: { shop: v.optional(v.string()) }, returns: v.array(v.object({ id: v.string(), title: v.string() })),

@@ -1,5 +1,9 @@
 import { chromeProfileAuth } from "./http/chromeProfileAuth";
-import { mobileSignInRedeemHandler, mobileSignInRequestHandler } from "./http/mobileSignIn";
+import {
+  mobileSignInCancelHandler,
+  mobileSignInRedeemHandler,
+  mobileSignInRequestHandler,
+} from "./http/mobileSignIn";
 import { shopifyCallback } from "./http/shopify";
 import { appUninstalled, customerDataRequest, customerRedact, shopRedact } from "./http/shopifyCompliance";
 import { options as shopifyAdminOptions, search as shopifyAdminSearch, status as shopifyAdminStatus, yesterday as shopifyAdminYesterday } from "./http/shopifyEmbeddedAdmin";
@@ -28,6 +32,13 @@ import { type AIScannerReservation } from "./aiScannerQuota";
 import { signalHandler } from "./http/signal";
 import { mobileComputerListHandler, appClipComputerListHandler } from "./http/computers";
 import { mobileOcrFlagCreateHandler, mobileOcrFlagFinalizeHandler } from "./http/ocrFlags";
+import {
+  mobileOutboxSyncHttpHandler,
+  mobilePhotoDownloadUrlsHttpHandler,
+  mobileResultDeletionHttpHandler,
+  mobileResultRestoreHttpHandler,
+  mobileWorkspaceSyncHttpHandler,
+} from "./http/mobileSync";
 
 const http = httpRouter();
 
@@ -139,18 +150,6 @@ const cursorDeliveryStatus = makeFunctionReference<
     }>;
   }
 >("cloudWorkspace:cursorDeliveryStatus");
-
-const putCloudBatch = makeFunctionReference<
-  "mutation",
-  {
-    deviceId: string;
-    deviceSecret: string;
-    batchId: string;
-    clientCreatedAt: number;
-    results: CloudResultInput[];
-  },
-  { batchId: string; idempotent: boolean; status: string }
->("cloudWorkspace:putBatch");
 
 const createPhotoUploadUrl = makeFunctionReference<
   "action",
@@ -682,27 +681,6 @@ const workspaceResultRestoreHandler = httpAction(async (ctx, request) => {
   }));
 });
 
-const mobileOutboxSyncHandler = httpAction(async (ctx, request) => {
-  if (request.method === "OPTIONS") return emptyResponse();
-  const body = await signalBodyFromRequest(request);
-  const deviceId = stringFrom(body.deviceId, 120);
-  const deviceSecret = stringFrom(body.deviceSecret, 240);
-  const batchId = stringFrom(body.batchId, 240);
-  const clientCreatedAt = numberField(body, "clientCreatedAt");
-  const rawResults = objectFrom(body).results;
-  const results = Array.isArray(rawResults) ? rawResults.map(cloudResultFrom) : [];
-  if (!deviceId || !deviceSecret || !batchId || clientCreatedAt === undefined || results.some((item) => !item)) {
-    return jsonResponse({ error: "Invalid outbox batch" }, 400);
-  }
-  return jsonResponse(await ctx.runMutation(putCloudBatch, {
-    deviceId,
-    deviceSecret,
-    batchId,
-    clientCreatedAt,
-    results: results.filter((item): item is CloudResultInput => item !== null),
-  }));
-});
-
 const appClipGuestOutboxSyncHandler = httpAction(async (ctx, request) => {
   if (request.method === "OPTIONS") return emptyResponse();
   const body = await signalBodyFromRequest(request);
@@ -831,6 +809,10 @@ http.route({ path: "/api/mobile/sign-in/request", method: "POST", handler: mobil
 
 http.route({ path: "/api/mobile/sign-in/request", method: "OPTIONS", handler: mobileSignInRequestHandler });
 
+http.route({ path: "/api/mobile/sign-in/cancel", method: "POST", handler: mobileSignInCancelHandler });
+
+http.route({ path: "/api/mobile/sign-in/cancel", method: "OPTIONS", handler: mobileSignInCancelHandler });
+
 http.route({ path: "/api/mobile/sign-in/redeem", method: "POST", handler: mobileSignInRedeemHandler });
 
 http.route({ path: "/api/mobile/sign-in/redeem", method: "OPTIONS", handler: mobileSignInRedeemHandler });
@@ -863,9 +845,25 @@ http.route({ path: "/api/mobile/deliveries/status", method: "POST", handler: mob
 
 http.route({ path: "/api/mobile/deliveries/status", method: "OPTIONS", handler: mobileCursorDeliveryStatusHandler });
 
-http.route({ path: "/api/mobile/outbox/sync", method: "POST", handler: mobileOutboxSyncHandler });
+http.route({ path: "/api/mobile/outbox/sync", method: "POST", handler: mobileOutboxSyncHttpHandler });
 
-http.route({ path: "/api/mobile/outbox/sync", method: "OPTIONS", handler: mobileOutboxSyncHandler });
+http.route({ path: "/api/mobile/outbox/sync", method: "OPTIONS", handler: mobileOutboxSyncHttpHandler });
+
+http.route({ path: "/api/mobile/workspace/sync", method: "POST", handler: mobileWorkspaceSyncHttpHandler });
+
+http.route({ path: "/api/mobile/workspace/sync", method: "OPTIONS", handler: mobileWorkspaceSyncHttpHandler });
+
+http.route({ path: "/api/mobile/results/delete", method: "POST", handler: mobileResultDeletionHttpHandler });
+
+http.route({ path: "/api/mobile/results/delete", method: "OPTIONS", handler: mobileResultDeletionHttpHandler });
+
+http.route({ path: "/api/mobile/results/restore", method: "POST", handler: mobileResultRestoreHttpHandler });
+
+http.route({ path: "/api/mobile/results/restore", method: "OPTIONS", handler: mobileResultRestoreHttpHandler });
+
+http.route({ path: "/api/mobile/photos/download-urls", method: "POST", handler: mobilePhotoDownloadUrlsHttpHandler });
+
+http.route({ path: "/api/mobile/photos/download-urls", method: "OPTIONS", handler: mobilePhotoDownloadUrlsHttpHandler });
 
 http.route({ path: "/api/mobile/photos/upload-url", method: "POST", handler: mobilePhotoUploadHandler });
 

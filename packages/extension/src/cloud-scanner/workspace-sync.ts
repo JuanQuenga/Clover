@@ -104,15 +104,23 @@ export function createWorkspaceSync(options: WorkspaceSyncOptions) {
   }
 
   return {
-    checkAccountOwnership: (subject: string, { isCurrent = () => true }: { isCurrent?: () => boolean } = {}) =>
-      withWorkspaceSyncLock(async () => {
+    checkAccountOwnership: async (subject: string, { isCurrent = () => true }: { isCurrent?: () => boolean } = {}) => {
+      if (!isCurrent()) return false;
+      // Fast-path: read-only ownership match never blocks behind in-flight R2
+      // photo downloads holding the exclusive sync lock, so opening the
+      // sidepanel renders local history immediately.
+      const quick = await options.chromeApi.storage.local.get(ACTIVE_CLERK_SUBJECT_KEY);
+      if (!isCurrent()) return false;
+      if (quick[ACTIVE_CLERK_SUBJECT_KEY] === subject) return true;
+      return withWorkspaceSyncLock(async () => {
         if (!isCurrent()) return false;
         const stored = await options.chromeApi.storage.local.get(ACTIVE_CLERK_SUBJECT_KEY);
         if (!isCurrent()) return false;
         if (stored[ACTIVE_CLERK_SUBJECT_KEY] === subject) return true;
         await resetActiveHistoryNow(isCurrent);
         return false;
-      }),
+      });
+    },
     bindAccount: (subject: string | null, { isCurrent = () => true }: { isCurrent?: () => boolean } = {}) =>
       withWorkspaceSyncLock(async () => {
         if (!isCurrent()) return;

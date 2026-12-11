@@ -1125,6 +1125,7 @@ body {
   gap: 8px;
   width: max-content;
   min-width: min(280px, 100%);
+  contain: layout style;
 }
 
 

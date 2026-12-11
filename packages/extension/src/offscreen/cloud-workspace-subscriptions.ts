@@ -1,4 +1,4 @@
-import { subscribeWorkspaceSnapshot, fetchWorkspaceSnapshot } from "@volt/scanner-protocol";
+import { subscribeWorkspaceHeadDelta, fetchWorkspaceHeadDelta } from "@volt/scanner-protocol";
 import type { createClerkClient } from "@clerk/chrome-extension/client";
 import { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
@@ -10,7 +10,11 @@ import { getMobileScannerExtensionIdentity } from "../domain/mobile-scanner-iden
 import { EXTENSION_SCANNER_SIGNAL_URL } from "../domain/mobile-scanner-signal-url";
 import type { ShopifyProductDetails } from "../domain/shopify-audit";
 import type { FrontInventory } from "../domain/front-of-store";
-import { COMPUTER_REGISTRATION_INTERVAL_MS, registerComputer } from "../cloud-scanner/computer-registration";
+import {
+  clearComputerRegistrationCache,
+  COMPUTER_REGISTRATION_INTERVAL_MS,
+  registerComputer,
+} from "../cloud-scanner/computer-registration";
 import { createComputerRegistrationHeartbeat } from "../cloud-scanner/computer-registration-heartbeat";
 
 type ExtensionSettingsRecord = {
@@ -94,7 +98,8 @@ type ClerkAuthState =
 
 const SIGNED_OUT_RECHECK_MS = 60_000;
 const SIGN_IN_SETTLE_MS = 6_000;
-const SIGN_IN_SETTLE_POLL_MS = 500;
+const SIGN_IN_SETTLE_POLL_MS = 50;
+const RECONCILE_INTERVAL_MS = 120_000;
 
 // createClerkClient({ background: true }) performs a full Frontend API
 // handshake on every call, so the reconcile loop must reuse one client instead
@@ -162,9 +167,9 @@ export function backgroundClerkClient() {
   return backgroundClerkPromise;
 }
 
-async function resolveClerkAuth(): Promise<ClerkAuthState> {
+async function resolveClerkAuth(forceRefresh = false): Promise<ClerkAuthState> {
   if (!CLERK_PUBLISHABLE_KEY) return { status: "unknown" };
-  if (!backgroundClerkPromise && Date.now() - lastSignedOutAt < SIGNED_OUT_RECHECK_MS) {
+  if (!forceRefresh && !backgroundClerkPromise && Date.now() - lastSignedOutAt < SIGNED_OUT_RECHECK_MS) {
     return { status: "signed-out" };
   }
   try {
@@ -179,7 +184,7 @@ async function resolveClerkAuth(): Promise<ClerkAuthState> {
     const token = await clerk.session.getToken({
       template: "convex",
       organizationId: clerk.organization?.id,
-      skipCache: true,
+      ...(forceRefresh ? { skipCache: true } : {}),
     });
     if (!token) {
       backgroundClerkPromise = null;
@@ -194,8 +199,8 @@ async function resolveClerkAuth(): Promise<ClerkAuthState> {
   }
 }
 
-export async function getClerkToken() {
-  const auth = await resolveClerkAuth();
+export async function getClerkToken(options?: { forceRefreshToken?: boolean }) {
+  const auth = await resolveClerkAuth(options?.forceRefreshToken === true);
   return auth.status === "signed-in" ? auth.token : null;
 }
 
@@ -260,20 +265,27 @@ export class CloudWorkspaceSubscriptions {
   // assigned an account epoch, while the Convex client is still confirming
   // the token (or stuck in noAuth from a check made before sign-in), or
   // inside the signed-out recheck window. Wait briefly for it instead.
-  private async requireSignedIn(message: string): Promise<string> {
+  private async requireSignedIn(message: string, options: { fresh?: boolean } = {}): Promise<string> {
     const deadline = Date.now() + SIGN_IN_SETTLE_MS;
-    // An explicit request re-checks Clerk now rather than trusting a recent
-    // signed-out result.
     lastSignedOutAt = 0;
+    // Fast path for read-only calls: when Clerk's cached session already matches
+    // the authenticated Convex client, avoid a live Clerk round trip. Mutating
+    // callers pass `fresh: true` to force a live verification first.
+    if (!options.fresh) {
+      const cached = await resolveClerkAuth(false);
+      if (cached.status === "signed-in") {
+        const cachedSubject = clerkSubjectFromToken(cached.token);
+        if (cachedSubject && this.clientAuthSubject() === cachedSubject) {
+          return cachedSubject;
+        }
+      } else if (cached.status === "signed-out") {
+        throw new Error(message);
+      }
+    }
     let armed = false;
     for (;;) {
       await this.reconcileAuthentication();
-      // Always ask Clerk who is signed in right now, and go ahead only once the
-      // Convex client is authenticated as that same account — never on a
-      // remembered subject from before a sign-out or an account switch. This asks
-      // Clerk again even though the reconcile pass may just have: reusing that
-      // answer could hand back the previous account mid-switch.
-      const auth = await resolveClerkAuth();
+      const auth = await resolveClerkAuth(options.fresh === true);
       if (auth.status === "signed-out") throw new Error(message);
       const subject = auth.status === "signed-in" ? clerkSubjectFromToken(auth.token) : null;
       if (subject && this.clientAuthSubject() === subject) return subject;
@@ -290,9 +302,11 @@ export class CloudWorkspaceSubscriptions {
     if (this.started) return;
     this.started = true;
     void this.reconcileAuthentication();
-    window.setInterval(() => {
-      void this.reconcileAuthentication();
-    }, 15_000);
+    if (typeof window !== "undefined") {
+      window.setInterval(() => {
+        void this.reconcileAuthentication();
+      }, RECONCILE_INTERVAL_MS);
+    }
   }
 
   // The service worker owns the mirrored client JWT and tells this document
@@ -325,11 +339,12 @@ export class CloudWorkspaceSubscriptions {
     this.computerRegistrationHeartbeat?.stop();
     this.computerRegistrationHeartbeat = null;
     this.installationId = null;
+    void clearComputerRegistrationCache();
   }
 
   private async registerComputer() {
-    if (!this.installationId) throw new Error("Cloud workspace is not signed in.");
-    return await registerComputer(this.client);
+    if (!this.installationId || !this.clerkSubject) throw new Error("Cloud workspace is not signed in.");
+    return await registerComputer(this.client, { subject: this.clerkSubject });
   }
 
   private startComputerRegistration() {
@@ -339,10 +354,10 @@ export class CloudWorkspaceSubscriptions {
       intervalMs: COMPUTER_REGISTRATION_INTERVAL_MS,
       retryDelayMs: 5_000,
       timers: {
-        setInterval: (callback, delayMs) => window.setInterval(callback, delayMs),
-        clearInterval: (id) => window.clearInterval(id),
-        setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
-        clearTimeout: (id) => window.clearTimeout(id),
+        setInterval: (callback, delayMs) => Number(globalThis.setInterval(callback, delayMs)),
+        clearInterval: (id) => globalThis.clearInterval(id),
+        setTimeout: (callback, delayMs) => Number(globalThis.setTimeout(callback, delayMs)),
+        clearTimeout: (id) => globalThis.clearTimeout(id),
       },
       onError: (error) => {
         console.warn("[Volt Cloud Workspace] computer registration failed", error);
@@ -415,8 +430,9 @@ export class CloudWorkspaceSubscriptions {
     if (epoch !== this.accountEpoch) return;
     this.installationId = identity.installId;
     const snapshotSubject = this.clerkSubject;
-    this.workspaceSnapshotUnsubscribe = subscribeWorkspaceSnapshot({
-      subscribe: (args, onValue, onError) => this.client.onUpdate(api.cloudWorkspace.workspaceSnapshotPage, args, onValue, onError),
+    this.workspaceSnapshotUnsubscribe = subscribeWorkspaceHeadDelta({
+      subscribeHead: (onValue, onError) => this.client.onUpdate(api.cloudWorkspace.workspaceSyncHead, {}, onValue, onError),
+      fetchDelta: (args) => this.client.query(api.cloudWorkspace.workspaceDeltaPage, args),
       onSnapshot: (snapshot) => {
         this.lastSnapshot = snapshot;
         void chrome.runtime.sendMessage({
@@ -505,7 +521,7 @@ export class CloudWorkspaceSubscriptions {
     const envelope = (snapshot: unknown) => ({ snapshot, subject, accountEpoch });
     if (!subject) return envelope(null);
     try {
-      const snapshot = await fetchWorkspaceSnapshot((args) => this.client.query(api.cloudWorkspace.workspaceSnapshotPage, args));
+      const snapshot = await fetchWorkspaceHeadDelta((args) => this.client.query(api.cloudWorkspace.workspaceDeltaPage, args));
       if (this.clerkSubject !== subject || this.accountEpoch !== accountEpoch) return envelope(null);
       this.lastSnapshot = snapshot;
       return envelope(snapshot);
@@ -540,7 +556,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async createPhotoDownloadUrl(batchId: string, resultId: string) {
-    await this.reconcileAuthentication();
+    if (!this.clerkSubject) await this.reconcileAuthentication();
     if (!this.clerkSubject) throw new Error("Cloud workspace is not signed in.");
     return this.client.action(api.cloudWorkspace.createPhotoDownloadUrl, {
       batchId,
@@ -596,12 +612,12 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async startShopifyConnection(shop: string) {
-    await this.requireSignedIn("Sign in to Clover before connecting Shopify.");
+    await this.requireSignedIn("Sign in to Clover before connecting Shopify.", { fresh: true });
     return this.client.action(shopifyStartConnectReference, { shop });
   }
 
   async disconnectShopify(shop?: string) {
-    await this.requireSignedIn("Sign in to Clover before disconnecting Shopify.");
+    await this.requireSignedIn("Sign in to Clover before disconnecting Shopify.", { fresh: true });
     return this.client.mutation(shopifyDisconnectReference, forShop(shop));
   }
 
@@ -626,7 +642,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async setShopifyFrontLocation(productId: string, variantId: string, locationCode: string, shop?: string) {
-    await this.requireSignedIn("Sign in to Clover before updating shelf locations.");
+    await this.requireSignedIn("Sign in to Clover before updating shelf locations.", { fresh: true });
     return this.client.action(shopifySetFrontLocationReference, { productId, variantId, locationCode, ...forShop(shop) });
   }
 
@@ -636,7 +652,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async setShopifyProductHidden(productId: string, title: string, hidden: boolean, shop?: string) {
-    await this.requireSignedIn("Sign in to Clover before managing Shopify.");
+    await this.requireSignedIn("Sign in to Clover before managing Shopify.", { fresh: true });
     return this.client.mutation(shopifySetProductHiddenReference, { productId, title, hidden, ...forShop(shop) });
   }
 
@@ -646,7 +662,7 @@ export class CloudWorkspaceSubscriptions {
   }
 
   async setRetailPref(shop: string, field: "layout" | "locations", value: string, editedAt: number, live: boolean) {
-    await this.requireSignedIn("Sign in to Clover to sync Retail.");
+    await this.requireSignedIn("Sign in to Clover to sync Retail.", { fresh: true });
     return this.client.mutation(setRetailPrefReference, { shop, field, value, editedAt, live });
   }
 
@@ -660,7 +676,7 @@ export class CloudWorkspaceSubscriptions {
 
   // `account`: the account the edit was made under; it's only saved to that account.
   async setBrandPref(value: string, editedAt: number, live: boolean, account?: string) {
-    const current = await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.");
+    const current = await this.requireSignedIn("Sign in to Clover to sync your extension name and icon.", { fresh: true });
     if (account !== undefined && account !== current) throw new Error("Clover account changed.");
     return { account: current, synced: await this.client.mutation(setBrandPrefReference, { value, editedAt, live }) };
   }
@@ -670,9 +686,9 @@ export class CloudWorkspaceSubscriptions {
   // processed yet, so it is applied first (dropping the cached Clerk session). The
   // call then waits for Clerk and the Convex client to agree on the account, and its
   // result is refused if the account changed while it ran.
-  private async asCurrentAccount<T>(epoch: string, run: () => Promise<T>): Promise<T> {
+  private async asCurrentAccount<T>(epoch: string, run: () => Promise<T>, options: { fresh?: boolean } = {}): Promise<T> {
     if (epoch !== this.accountEpoch) await this.accountChanged(epoch);
-    const subject = await this.requireSignedIn("Sign in to Clover to use the handbook.");
+    const subject = await this.requireSignedIn("Sign in to Clover to use the handbook.", options);
     const result = await run();
     if (this.accountEpoch !== epoch || this.clientAuthSubject() !== subject) {
       throw new Error("Clover account changed. Try again.");
@@ -686,7 +702,11 @@ export class CloudWorkspaceSubscriptions {
 
   revealHandbookSecret(epoch: string, id: string) {
     // Convex validates the id and refuses entries from another account.
-    return this.asCurrentAccount(epoch, () => this.client.mutation(api.handbook.revealSecret, { id: id as Id<"handbookEntries"> }));
+    return this.asCurrentAccount(
+      epoch,
+      () => this.client.mutation(api.handbook.revealSecret, { id: id as Id<"handbookEntries"> }),
+      { fresh: true },
+    );
   }
 
   async acknowledgeCursorDelivery(
@@ -694,7 +714,7 @@ export class CloudWorkspaceSubscriptions {
     state: "delivered" | "failed",
     errorCode?: string,
   ) {
-    await this.reconcileAuthentication();
+    if (!this.installationId) await this.reconcileAuthentication();
     if (!this.installationId) throw new Error("Cloud workspace is not signed in.");
     return this.client.mutation(api.cloudWorkspace.acknowledgeCursorDelivery, {
       installationId: this.installationId,

@@ -238,16 +238,18 @@ export function createPrefSyncController({ chromeApi, sendOffscreenMessage, exte
       if (typeof last === "number" && now() - last < PREF_SYNC_PULL_INTERVAL_MS) return;
       await session?.set({ [LAST_PULL_SESSION_KEY]: now() }).catch(() => undefined);
     }
-    let brand: Record<string, unknown> | null;
-    try {
-      brand = recordFrom(await offscreen({ action: "prefSyncOffscreenGetBrand" }));
-    } catch {
-      return; // Signed out or offline.
-    }
-    if (typeof brand?.account === "string") {
-      const account = brand.account;
-      const synced = syncedFrom(brand.synced);
-      await serial(() => reconcile(brandSetting, synced, account));
+    if (!options.shop) {
+      let brand: Record<string, unknown> | null;
+      try {
+        brand = recordFrom(await offscreen({ action: "prefSyncOffscreenGetBrand" }));
+      } catch {
+        return; // Signed out or offline.
+      }
+      if (typeof brand?.account === "string") {
+        const account = brand.account;
+        const synced = syncedFrom(brand.synced);
+        await serial(() => reconcile(brandSetting, synced, account));
+      }
     }
     for (const shop of await shopsToPull(options.shop)) {
       const remote = await offscreen({ action: "prefSyncOffscreenGetRetail", shop }).then(recordFrom, () => undefined);

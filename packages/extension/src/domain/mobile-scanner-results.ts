@@ -292,6 +292,7 @@ async function withStore<T>(
 }
 
 export async function clearMobileScannerResultsStore() {
+  releaseAllPhotoBlobUrls();
   const db = await openResultsDb();
   try {
     await Promise.all(
@@ -513,21 +514,70 @@ export async function persistAndBroadcastMobileScannerPhoto(
   return { success: true, result };
 }
 
+/** Reads only active result keys from IndexedDB without touching any photo blobs. */
+export async function listMobileScannerResultIds(): Promise<Set<string>> {
+  await ensureMobileScannerBrowserSessionStore();
+  return withStore(["results", "deletedResults"], "readonly", async (transaction) => {
+    const [resultKeys, deletedKeys] = await Promise.all([
+      promisifyRequest(transaction.objectStore("results").getAllKeys()) as Promise<IDBValidKey[]>,
+      promisifyRequest(transaction.objectStore("deletedResults").getAllKeys()) as Promise<IDBValidKey[]>,
+    ]);
+    const deleted = new Set(deletedKeys.map(String));
+    const active = new Set<string>();
+    for (const key of resultKeys) {
+      const id = String(key);
+      if (!deleted.has(id)) active.add(id);
+    }
+    return active;
+  });
+}
+
+const photoBlobUrlCache = new Map<string, { signature: string; url: string }>();
+
+function getOrCreatePhotoBlobUrl(photoId: string, blob: Blob, capturedAt: string): string {
+  const signature = `${blob.size}:${blob.type}:${capturedAt}`;
+  const existing = photoBlobUrlCache.get(photoId);
+  if (existing && existing.signature === signature) {
+    return existing.url;
+  }
+  if (existing) {
+    URL.revokeObjectURL(existing.url);
+  }
+  const url = URL.createObjectURL(blob);
+  photoBlobUrlCache.set(photoId, { signature, url });
+  return url;
+}
+
+export function pruneUnusedPhotoBlobUrls(activePhotoIds: Set<string>) {
+  if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  for (const [photoId, entry] of photoBlobUrlCache.entries()) {
+    if (!activePhotoIds.has(photoId)) {
+      URL.revokeObjectURL(entry.url);
+      photoBlobUrlCache.delete(photoId);
+    }
+  }
+}
+
+export function releaseAllPhotoBlobUrls() {
+  if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  for (const entry of photoBlobUrlCache.values()) {
+    URL.revokeObjectURL(entry.url);
+  }
+  photoBlobUrlCache.clear();
+}
+
 export async function listMobileScannerResults() {
   await ensureMobileScannerBrowserSessionStore();
+  const canCreateObjectUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
   return withStore(
     ["results", "photoBlobs", "deletedResults"],
     "readonly",
     async (transaction) => {
-      const rawResults = (await promisifyRequest(
-        transaction.objectStore("results").getAll(),
-      )) as MobileScannerResult[];
-      const blobRows = (await promisifyRequest(
-        transaction.objectStore("photoBlobs").getAll(),
-      )) as StoredPhotoBlob[];
-      const deletedRows = (await promisifyRequest(
-        transaction.objectStore("deletedResults").getAll(),
-      )) as DeletedResultMarker[];
+      const [rawResults, blobRows, deletedRows] = await Promise.all([
+        promisifyRequest(transaction.objectStore("results").getAll()) as Promise<MobileScannerResult[]>,
+        promisifyRequest(transaction.objectStore("photoBlobs").getAll()) as Promise<StoredPhotoBlob[]>,
+        promisifyRequest(transaction.objectStore("deletedResults").getAll()) as Promise<DeletedResultMarker[]>,
+      ]);
       const blobs = new Map(blobRows.map((row) => [row.photoId, row.blob]));
       const deletedIds = new Set(deletedRows.map((row) => row.id));
       const hydratedResults = await Promise.all(
@@ -536,13 +586,16 @@ export async function listMobileScannerResults() {
           .map(async (result): Promise<HydratedMobileScannerResult> => {
             if (result.type === "scan") return result;
             const blob = blobs.get(result.id);
+            const dataUrl = blob
+              ? canCreateObjectUrl
+                ? getOrCreatePhotoBlobUrl(result.id, blob, result.capturedAt)
+                : await blobToDataUrl(blob).catch(() => undefined)
+              : undefined;
             return {
               ...result,
               photo: {
                 ...result.photo,
-                dataUrl: blob
-                  ? await blobToDataUrl(blob).catch(() => undefined)
-                  : undefined,
+                dataUrl,
                 blob,
               },
             };

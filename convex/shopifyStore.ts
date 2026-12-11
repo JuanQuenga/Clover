@@ -115,6 +115,96 @@ export const hiddenProductIds = internalQuery({
   },
 });
 
+const frontInventoryCacheValidator = v.object({
+  shop: v.string(),
+  itemsJson: v.string(),
+  scannedProducts: v.number(),
+  truncated: v.boolean(),
+  canWrite: v.boolean(),
+  syncedAt: v.number(),
+  fullSyncedAt: v.number(),
+});
+
+export const readFrontInventoryCache = internalQuery({
+  args: { shop: v.string() },
+  returns: v.union(frontInventoryCacheValidator, v.null()),
+  handler: async (ctx, { shop }) => {
+    const row = await ctx.db.query("shopifyFrontInventoryCache")
+      .withIndex("by_shop", (q) => q.eq("shop", shop))
+      .unique();
+    if (!row) return null;
+    return {
+      shop: row.shop,
+      itemsJson: row.itemsJson,
+      scannedProducts: row.scannedProducts,
+      truncated: row.truncated,
+      canWrite: row.canWrite,
+      syncedAt: row.syncedAt,
+      fullSyncedAt: row.fullSyncedAt,
+    };
+  },
+});
+
+export const writeFrontInventoryCache = internalMutation({
+  args: frontInventoryCacheValidator,
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    // Keep cache row safely under Convex's 1 MiB document ceiling.
+    if (new TextEncoder().encode(args.itemsJson).byteLength > 700_000) return null;
+    const existing = await ctx.db.query("shopifyFrontInventoryCache")
+      .withIndex("by_shop", (q) => q.eq("shop", args.shop))
+      .unique();
+    if (existing) await ctx.db.patch(existing._id, args);
+    else await ctx.db.insert("shopifyFrontInventoryCache", args);
+    return null;
+  },
+});
+
+export const touchFrontInventoryCache = internalMutation({
+  args: { shop: v.string(), syncedAt: v.number(), canWrite: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const existing = await ctx.db.query("shopifyFrontInventoryCache")
+      .withIndex("by_shop", (q) => q.eq("shop", args.shop))
+      .unique();
+    if (existing) {
+      await ctx.db.patch(existing._id, { syncedAt: args.syncedAt, canWrite: args.canWrite });
+    }
+    return null;
+  },
+});
+
+export const patchFrontInventoryItem = internalMutation({
+  args: { shop: v.string(), variantId: v.string(), sku: v.string(), locationCode: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const existing = await ctx.db.query("shopifyFrontInventoryCache")
+      .withIndex("by_shop", (q) => q.eq("shop", args.shop))
+      .unique();
+    if (!existing) return null;
+    try {
+      const items = JSON.parse(existing.itemsJson) as Array<{ variantId?: string; sku?: string; locationCode?: string; updatedAt?: string }>;
+      if (!Array.isArray(items)) return null;
+      let changed = false;
+      const nowIso = new Date().toISOString();
+      for (const item of items) {
+        if (item.variantId === args.variantId) {
+          item.sku = args.sku;
+          item.locationCode = args.locationCode;
+          item.updatedAt = nowIso;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await ctx.db.patch(existing._id, { itemsJson: JSON.stringify(items) });
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  },
+});
+
 const legacyFields = { ownerTokenIdentifier: v.string(), shop: v.string(), ...tokenFields };
 const legacyConnectionsReference = makeFunctionReference<"query", Record<string, never>, Array<{ ownerTokenIdentifier: string; shop: string } & Tokens>>("shopifyStore:legacyConnections");
 const adoptStoreReference = makeFunctionReference<"mutation", { shop: string; tokens: Tokens }, null>("shopifyStore:adoptStore");
