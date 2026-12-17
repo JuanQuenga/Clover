@@ -9,7 +9,7 @@ export const Route = createFileRoute("/sign-up")({
 
 function SignUpPage() {
   return (
-    <AuthPage title="One account for Chrome, the iPhone app, and the web.">
+    <AuthPage title={<>One account, <em>every screen.</em></>}>
       <SignUp
         routing="hash"
         signInUrl="/sign-in"

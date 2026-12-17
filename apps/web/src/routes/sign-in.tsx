@@ -9,11 +9,7 @@ export const Route = createFileRoute("/sign-in")({
 
 function SignInPage() {
   return (
-    <AuthPage title="Your captures, on any screen.">
-      {/*
-        Hash routing keeps Clerk's multi-step flows inside a single static
-        route, which is all the Worker fallback can serve.
-      */}
+    <AuthPage title={<>Your captures, <em>on any screen.</em></>}>
       <SignIn
         routing="hash"
         signUpUrl="/sign-up"
