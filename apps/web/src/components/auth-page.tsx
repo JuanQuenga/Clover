@@ -1,7 +1,21 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type PointerEvent, type ReactNode } from "react";
 
 import { authConfigured } from "./app-providers";
+import { ScanIllustration } from "./scan-illustration";
 import "./auth-page.css";
+
+function trackPointer(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType !== "mouse") return;
+  const panel = event.currentTarget;
+  const bounds = panel.getBoundingClientRect();
+  panel.style.setProperty("--pointer-x", String((event.clientX - bounds.left) / bounds.width));
+  panel.style.setProperty("--pointer-y", String((event.clientY - bounds.top) / bounds.height));
+}
+
+function resetPointer(event: PointerEvent<HTMLElement>) {
+  event.currentTarget.style.removeProperty("--pointer-x");
+  event.currentTarget.style.removeProperty("--pointer-y");
+}
 
 function BrandLink() {
   return (
@@ -12,48 +26,44 @@ function BrandLink() {
   );
 }
 
-export function AuthPage({
-  children,
-  title,
-}: {
-  children: ReactNode;
-  title: string;
-}) {
+export function AuthPage({ children }: { children: ReactNode }) {
   // Clerk's widgets render their own DOM, so they stay out of the prerendered
   // markup and mount only once the browser has taken over.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
   return (
-    <main className="min-h-screen bg-zinc-50 text-zinc-950 lg:grid lg:grid-cols-[1.05fr_1fr]">
-      <section className="auth-panel hidden flex-col text-white lg:flex">
+    <main className="min-h-screen bg-white text-zinc-950 lg:grid lg:grid-cols-2">
+      <section
+        className="auth-panel hidden flex-col text-white lg:flex"
+        onPointerMove={trackPointer}
+        onPointerLeave={resetPointer}
+        onPointerCancel={resetPointer}
+      >
         <BrandLink />
-        <div className="my-auto py-8">
-          <h2 className="max-w-[13ch] text-balance text-[clamp(2.875rem,4.3vw,5rem)] font-semibold leading-[1.07] tracking-[-0.045em]">
-            {title}
+        <div className="my-auto py-9">
+          <ScanIllustration />
+          <h2 className="max-w-[16ch] text-balance text-[clamp(2.75rem,4vw,5rem)] font-semibold leading-[1.06] tracking-[-0.045em]">
+            The fastest way to resell electronics.
           </h2>
-          <p className="mt-5 max-w-sm text-base leading-relaxed text-emerald-50/70">
-            Scan barcodes, text, and photos on your iPhone. Pick up where you left off in Chrome.
-          </p>
         </div>
-        <div className="flex gap-6 text-sm text-emerald-50/65">
+        <div className="flex gap-6 text-sm text-zinc-400">
           <a className="hover:text-white" href="/privacy">Privacy</a>
           <a className="hover:text-white" href="https://github.com/JuanQuenga/Clover/issues">Support</a>
         </div>
       </section>
 
       <section className="relative flex min-h-screen flex-col justify-center px-4 py-12 sm:px-8 lg:px-14">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_45%_at_50%_0%,rgba(16,185,129,0.10),transparent),radial-gradient(ellipse_50%_35%_at_100%_100%,rgba(16,185,129,0.06),transparent)]" />
         <div className="relative mb-8 flex justify-center lg:hidden">
           <BrandLink />
         </div>
-        <div className="relative mx-auto w-full max-w-[25rem]">
+        <div className="auth-form mx-auto w-full max-w-[23rem]">
           {!authConfigured ? (
             <AuthUnavailable />
           ) : mounted ? (
             children
           ) : (
-            <div className="h-[26rem] animate-pulse rounded-[1.2rem] bg-zinc-200/60" />
+            <div className="h-[26rem] rounded-[1.2rem] bg-zinc-200/60" />
           )}
         </div>
       </section>

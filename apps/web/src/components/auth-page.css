@@ -1,7 +1,108 @@
 .auth-panel {
   padding: clamp(2rem, 5vh, 4rem) clamp(3rem, 5vw, 6rem);
-  background:
-    radial-gradient(ellipse at 105% 105%, #14694c 0%, transparent 55%),
-    radial-gradient(ellipse at 0% 0%, #0e352b 0%, transparent 60%),
-    #071913;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #101312;
+  --x: var(--pointer-x, 0.5);
+  --y: var(--pointer-y, 0.5);
+}
+
+.auth-panel::before,
+.auth-panel::after {
+  content: "";
+  position: absolute;
+  inset: -20px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(circle, #344039 0.9px, transparent 1.1px) 0 0 / 20px 20px;
+}
+
+.auth-panel::after {
+  display: none;
+  background-image: radial-gradient(circle, #61f69c 1px, transparent 1.4px);
+  mask-image: radial-gradient(circle at calc(var(--x) * 100%) calc(var(--y) * 100%), black, transparent 15rem);
+  opacity: 0;
+  transition: opacity 400ms;
+}
+
+.auth-scan {
+  overflow: visible;
+  width: min(100%, 55svh, 36rem);
+  margin: 0 auto clamp(2rem, 6vh, 5rem);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-panel::before,
+  .auth-panel::after {
+    animation: auth-grid-drift 12s linear infinite;
+  }
+
+  .auth-controller,
+  .auth-phone {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 600ms cubic-bezier(0.2, 0.7, 0.25, 1);
+    animation: auth-float 6s ease-in-out infinite alternate;
+  }
+
+  .auth-controller {
+    transform: translate(calc((var(--x) - 0.5) * 12px), calc((var(--y) - 0.5) * 10px))
+      rotate(calc((var(--x) - 0.5) * 5deg));
+  }
+
+  .auth-phone {
+    animation-duration: 4.8s;
+    animation-direction: alternate-reverse;
+    transform: translate(calc((var(--x) - 0.5) * 18px), calc((var(--y) - 0.5) * 15px))
+      rotate(calc((0.5 - var(--x)) * 6deg));
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .auth-panel::after {
+    display: block;
+  }
+
+  .auth-panel:hover::after {
+    opacity: 0.42;
+  }
+}
+
+@keyframes auth-grid-drift {
+  to { transform: translate(20px, 20px); }
+}
+
+@keyframes auth-float {
+  from { translate: 0 -5px; }
+  to { translate: 0 5px; }
+}
+
+.auth-form .cl-cardBox,
+.auth-form .cl-card,
+.auth-form .cl-footer {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.auth-form .cl-card {
+  padding: 0.25rem 0.375rem 1.5rem;
+}
+
+.auth-form .cl-headerTitle {
+  font-size: 1.875rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.auth-form .cl-footerAction {
+  padding: 0 0 1.25rem;
+}
+
+.auth-form .cl-formButtonPrimary,
+.auth-form .cl-socialButtonsBlockButton,
+.auth-form .cl-formFieldInput {
+  min-height: 2.875rem;
+  border-radius: 0.625rem;
 }
