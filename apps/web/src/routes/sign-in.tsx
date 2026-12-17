@@ -9,7 +9,7 @@ export const Route = createFileRoute("/sign-in")({
 
 function SignInPage() {
   return (
-    <AuthPage title={<>Your captures, <em>on any screen.</em></>}>
+    <AuthPage title="Your captures, on any screen.">
       <SignIn
         routing="hash"
         signUpUrl="/sign-up"

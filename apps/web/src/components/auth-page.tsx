@@ -12,29 +12,12 @@ function BrandLink() {
   );
 }
 
-function CloverArtwork() {
-  // Offset translucent impressions of the brand mark, from the back to the face.
-  return (
-    <div className="auth-clover" aria-hidden="true">
-      {Array.from({ length: 12 }, (_, index) => (
-        <span
-          key={index}
-          style={{
-            transform: `rotate(${index * 4 - 51}deg) translateY(${(11 - index) * 1.25}%)`,
-            opacity: 0.22 + index * 0.06,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 export function AuthPage({
   children,
   title,
 }: {
   children: ReactNode;
-  title: ReactNode;
+  title: string;
 }) {
   // Clerk's widgets render their own DOM, so they stay out of the prerendered
   // markup and mount only once the browser has taken over.
@@ -46,8 +29,7 @@ export function AuthPage({
       <section className="auth-panel hidden flex-col text-white lg:flex">
         <BrandLink />
         <div className="my-auto py-8">
-          <CloverArtwork />
-          <h2 className="text-[clamp(3rem,4.6vw,5.5rem)] font-medium leading-[1.02] tracking-[-0.055em]">
+          <h2 className="max-w-[13ch] text-balance text-[clamp(2.875rem,4.3vw,5rem)] font-semibold leading-[1.07] tracking-[-0.045em]">
             {title}
           </h2>
           <p className="mt-5 max-w-sm text-base leading-relaxed text-emerald-50/70">

@@ -1,35 +1,7 @@
 .auth-panel {
   padding: clamp(2rem, 5vh, 4rem) clamp(3rem, 5vw, 6rem);
   background:
-    radial-gradient(ellipse at 60% 32%, #174b37 0%, transparent 52%),
-    linear-gradient(145deg, #09281e, #051411 76%);
-}
-
-.auth-panel em {
-  display: block;
-  color: #b6f5cc;
-  font-family: Georgia, "Times New Roman", serif;
-  font-weight: 400;
-  letter-spacing: -0.045em;
-}
-
-.auth-clover {
-  position: relative;
-  width: min(86%, 42svh, 28rem);
-  aspect-ratio: 1;
-  margin: 0 auto clamp(1.5rem, 4vh, 3rem);
-  filter: drop-shadow(0 1.25rem 1.5rem #00170f66);
-}
-
-.auth-clover span {
-  position: absolute;
-  inset: 0;
-  mask: url("/brand/clover.svg") center / contain no-repeat;
-  background: linear-gradient(115deg, #acffd0, #0ca166 40%, #034732 76%, #88e4ae);
-}
-
-.auth-clover span:last-child {
-  background:
-    radial-gradient(ellipse at 24% 12%, #edffbc, transparent 46%),
-    linear-gradient(145deg, #affba7 15%, #4fe391 44%, #00a873 70%, #00563d 88%);
+    radial-gradient(ellipse at 105% 105%, #14694c 0%, transparent 55%),
+    radial-gradient(ellipse at 0% 0%, #0e352b 0%, transparent 60%),
+    #071913;
 }
