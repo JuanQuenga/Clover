@@ -5,14 +5,14 @@ import {
 
 /**
  * Clerk publishable keys are public by design, but the value still has to be
- * baked in at build time. Vercel needs `VITE_CLERK_PUBLISHABLE_KEY` set on the
+ * baked in at build time. The web build needs `VITE_CLERK_PUBLISHABLE_KEY` set on the
  * project; local development reads it from `apps/web/.env.local`.
  */
 export const CLERK_PUBLISHABLE_KEY: string =
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ?? "";
 
 /**
- * The Convex deployment is picked the same way every other Volt client picks
+ * The Convex deployment is picked the same way every other Clover client picks
  * it: production builds talk to the production deployment, everything else
  * talks to the development one. Both halves of a test have to agree, so
  * `VITE_CONVEX_URL` stays available as an escape hatch for pointing a local

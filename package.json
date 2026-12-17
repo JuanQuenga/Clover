@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:cf": "pnpm --filter @volt/web build:static",
+    "deploy:cf": "pnpm dlx wrangler@4 deploy -c wrangler.jsonc",
     "icons:generate": "node scripts/generate-brand-assets.mjs",
     "icons:check": "node scripts/generate-brand-assets.mjs --check",
     "dev:extension": "pnpm --filter @volt/extension dev",
@@ -13,7 +15,7 @@
     "dev:web": "pnpm --filter @volt/web dev",
     "dev:kiosk": "pnpm --filter @volt/kiosk dev",
     "test:kiosk": "node scripts/run-tests.mjs kiosk",
-    "deploy:preview": "vercel deploy --target preview",
+    "preview:cf": "pnpm dlx wrangler@4 dev --local -c wrangler.jsonc",
     "deploy:backend": "node scripts/check-shopify-backend.mjs --source-only && pnpm exec convex deploy && node scripts/check-shopify-backend.mjs",
     "check:shopify-backend": "node scripts/check-shopify-backend.mjs",
     "test:convex": "node scripts/run-tests.mjs convex",
@@ -49,7 +51,6 @@
     "typescript": "5.9.3",
     "@edge-runtime/vm": "^5.0.0",
     "@types/web-push": "^3.6.4",
-    "@vercel/functions": "^3.9.9",
     "convex-test": "^0.0.53",
     "vitest": "^4.1.9"
   }

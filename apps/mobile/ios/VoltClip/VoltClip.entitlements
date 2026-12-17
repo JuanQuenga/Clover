@@ -6,7 +6,9 @@
 		<array>
 			<string>appclips:voltresale.app</string>
 			<string>applinks:voltresale.app</string>
+			<string>appclips:clover.juanquenga.com</string>
 			<string>appclips:donut.juanquenga.com</string>
+			<string>applinks:clover.juanquenga.com</string>
 			<string>applinks:donut.juanquenga.com</string>
 		</array>
 		<key>com.apple.developer.parent-application-identifiers</key>

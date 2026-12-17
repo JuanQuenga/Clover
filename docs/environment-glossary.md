@@ -8,11 +8,11 @@ An **environment** is a compatible set of client configuration, identity service
 | --- | --- | --- |
 | **Local** | A process or build running on a contributor's computer or device. | The Vite web server at `localhost:5173`, an unpacked Chrome extension, or an app installed from Xcode. Always name the services it connects to. |
 | **Development (dev)** | Non-production Clerk, Convex, and storage resources used for interactive work. Contributors should use their own development resources. | Testing sign-in, cloud sync, and cross-device behavior without touching production data. |
-| **Preview** | A temporary web deployment for reviewing a branch or checkout. Clover's Vercel previews use development credentials and a development Convex deployment. | An HTTPS web review URL. A preview is not a separate backend stage. |
+| **Preview** | A local Worker for reviewing a branch or checkout. Clover's Worker previews use development credentials and a development Convex deployment. | A local review URL. A preview is not a separate backend stage. |
 | **Staging** | A persistent, isolated stack that mirrors production across the web app, extension, iPhone app, Clerk, Convex, and storage. | Reserve this word for such a stack if Clover provisions one. Do not call the current web previews staging. |
 | **Production (prod)** | The live services and published clients used by customers. | The production website, Chrome Web Store release, App Store release, production Clerk instance, Convex deployment, and storage. |
 
-**Build mode is a separate axis.** `Debug` and `Release` are Xcode configurations. WXT and Vite also have development and production build modes. These describe how a client was built, not which Clerk instance or Convex deployment it calls. A Vercel preview is a production-mode Vite build configured with development services.
+**Build mode is a separate axis.** `Debug` and `Release` are Xcode configurations. WXT and Vite also have development and production build modes. These describe how a client was built, not which Clerk instance or Convex deployment it calls. A Worker preview is a production-mode Vite build configured with development services.
 
 **Release channel is separate too.** An unpacked extension, a TestFlight build, and a store release describe how a client reached a tester. State its backend stage separately. A local iPhone build can call production if configured that way.
 

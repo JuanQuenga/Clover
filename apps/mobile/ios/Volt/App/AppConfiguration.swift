@@ -1,8 +1,8 @@
 import Foundation
 
 enum AppConfiguration {
-    static let clerkPublishableKey = "pk_live_Y2xlcmsudm9sdHJlc2FsZS5hcHAk"
-    static let privacyPolicyURL = URL(string: "https://donut.juanquenga.com/privacy")!
+    static let clerkPublishableKey = "pk_live_Y2xlcmsuY2xvdmVyLmp1YW5xdWVuZ2EuY29tJA"
+    static let privacyPolicyURL = URL(string: "https://clover.juanquenga.com/privacy")!
     static let termsOfUseURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     static let defaultStoreKitProductID = "com.volt.mobile.pro.monthly"
     static let defaultAppStoreID = "6771770148"

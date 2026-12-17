@@ -63,7 +63,7 @@ function isClerkReturnUrl(value: string | undefined) {
   if (!value) return false;
   try {
     const origin = new URL(value).origin;
-    if (origin === "https://voltresale.app") return true;
+    if (origin === "https://clover.juanquenga.com" || origin === "https://voltresale.app") return true;
     // Dev sign-in happens on the local web app (see .env.development.local).
     return import.meta.env?.DEV === true && origin === "http://localhost:5173";
   } catch {

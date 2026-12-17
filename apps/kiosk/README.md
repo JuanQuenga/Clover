@@ -1,6 +1,6 @@
 # In-store browsing
 
-A customer-facing catalog for mounted tablets and smaller screens, hosted at `https://pm.voltresale.app`. A store's public path is `/<handle>`, using the handle from its `.myshopify.com` domain.
+A customer-facing catalog for mounted tablets and smaller screens, hosted at `https://pm.juanquenga.com`. A store's public path is `/<handle>`, using the handle from its `.myshopify.com` domain.
 
 The app uses React 19, TypeScript, Vite, Tailwind 4, and Base UI. It is a separate workspace package so kiosk customers do not load Volt's account, scanner, or billing screens. Volt's existing application and deployment stay unchanged.
 
@@ -13,7 +13,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm dev:kiosk
 ```
 
-Open `http://127.0.0.1:4175/<handle>`. The local API fetches that store's public Shopify listings directly from `https://<handle>.myshopify.com/products.json`. Setup accepts a shop handle, `.myshopify.com` domain or HTTPS URL, or `pm.voltresale.app/<handle>` kiosk link. No Shopify admin credentials or Convex configuration are required. The catalog requires network access; it never substitutes sample products.
+Open `http://127.0.0.1:4175/<handle>`. The local API fetches that store's public Shopify listings directly from `https://<handle>.myshopify.com/products.json`. Setup accepts a shop handle, `.myshopify.com` domain or HTTPS URL, or `pm.juanquenga.com/<handle>` kiosk link. No Shopify admin credentials or Convex configuration are required. The catalog requires network access; it never substitutes sample products.
 
 ## Verify a change
 
@@ -74,7 +74,7 @@ For a CLI deployment, run `node apps/kiosk/scripts/prepare-deploy.ts` from the r
 
 For a Git-connected project instead, set its root directory to `apps/kiosk`. Keep Node 24 and pnpm 10.14.0. Vercel must detect the pnpm 9-format lockfile or use `ENABLE_EXPERIMENTAL_COREPACK=1`; an older default pnpm fails under Node 24.
 
-After approving a preview and testing the physical tablet, attach `pm.voltresale.app` to that project and apply the DNS record Vercel supplies. Domain changes and publishing are separate rollout steps, not performed by local development.
+After approving a preview and testing the physical tablet, attach `pm.juanquenga.com` to that project and apply the DNS record Vercel supplies. Domain changes and publishing are separate rollout steps, not performed by local development.
 
 ## Inventory behavior
 

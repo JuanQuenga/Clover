@@ -4,7 +4,7 @@ Tools for buying and listing electronics, built around the reseller's browser wo
 
 Clover combines market search, offer calculation, and listing helpers in a Chrome extension. Its companion iPhone app captures barcodes, text, and photos, with account-based sync to the browser.
 
-[Website](https://donut.juanquenga.com) · [Chrome Web Store](https://chromewebstore.google.com/detail/volt/bmgghhmlflbhlnomgnoodpidekpaaifk) · [iPhone app](https://apps.apple.com/us/app/volt-scanner/id6771770148) · [Contribute](CONTRIBUTING.md)
+[Website](https://clover.juanquenga.com) · [Chrome Web Store](https://chromewebstore.google.com/detail/bmgghhmlflbhlnomgnoodpidekpaaifk) · [iPhone app](https://apps.apple.com/us/app/id6771770148) · [Contribute](CONTRIBUTING.md)
 
 ![Clover website and Chrome extension preview](docs/images/volt-portfolio.png)
 

@@ -29,7 +29,7 @@ enum QRSignInStore {
   ${methods}
 }
 ${stringExtension}
-for host in ["donut.juanquenga.com", "voltresale.app", "DONUT.JUANQUENGA.COM"] {
+for host in ["clover.juanquenga.com", "donut.juanquenga.com", "voltresale.app", "DONUT.JUANQUENGA.COM"] {
   precondition(QRSignInStore.signInCode(from: URL(string: "https://\\(host)/app-sign-in#code=one-use")!) == "one-use")
   precondition(QRSignInStore.signInCode(from: URL(string: "https://\\(host)/app-sign-in/#code=one-use")!) == "one-use")
   precondition(QRSignInStore.isAppClipURL(URL(string: "https://\\(host)/clip?guestCloudGrant=grant")!))
@@ -55,7 +55,7 @@ precondition(!QRSignInStore.isAppClipURL(URL(string: "https://donut.juanquenga.c
 test("the full app and App Clip associate both Clover and legacy domains", () => {
   for (const path of ["Volt/Volt.entitlements", "VoltClip/VoltClip.entitlements"]) {
     const source = read(path);
-    for (const host of ["donut.juanquenga.com", "voltresale.app"]) {
+    for (const host of ["clover.juanquenga.com", "donut.juanquenga.com", "voltresale.app"]) {
       assert.ok(source.includes(`<string>appclips:${host}</string>`));
       assert.ok(source.includes(`<string>applinks:${host}</string>`));
     }

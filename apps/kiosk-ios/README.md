@@ -2,7 +2,7 @@
 
 A native SwiftUI customer catalog for store tablets. This app is separate from the Volt iPhone scanner in `apps/mobile`, with its own `VoltKiosk` Xcode scheme and `com.volt.kiosk` bundle ID. It supports iPadOS 17 or later in portrait and landscape, using Swift 6 and system frameworks.
 
-The customer interface contains no web view or external website links. It fetches inventory and requests from the existing kiosk JSON API at `https://pm.voltresale.app`. The native app and the web portal share the same store inventory and request queue.
+The customer interface contains no web view or external website links. It fetches inventory and requests from the existing kiosk JSON API at `https://pm.juanquenga.com`. The native app and the web portal share the same store inventory and request queue.
 
 ## Customer experience
 
@@ -20,7 +20,7 @@ Inventory refreshes every minute. A failed refresh retains the last snapshot and
 2. Select `VoltKiosk` and the connected iPad.
 3. Check Signing & Capabilities. Automatic signing uses the existing development team, `GB5SPLUARQ`, and the separate bundle ID. Change the team if needed.
 4. Run the app from Xcode.
-5. Enter the store's `.myshopify.com` address, its shop handle, or a `pm.voltresale.app/<handle>` kiosk link. The app verifies the catalog before saving the store.
+5. Enter the store's `.myshopify.com` address, its shop handle, or a `pm.juanquenga.com/<handle>` kiosk link. The app verifies the catalog before saving the store.
 
 To preset a store for installation, set `KioskDefaultStoreSlug` in `ios/VoltKiosk/Info.plist`. A previously saved store takes precedence. At launch, legacy production slugs in `kiosk.storeSlug` are mapped to Shopify handles and saved back to UserDefaults. To use another deployment of the kiosk backend, change `KioskAPIBaseURL` to its HTTPS origin. This setting is bundled in the app and cannot be edited by customers. No Shopify, Clerk, or Convex secrets belong in the native app.
 

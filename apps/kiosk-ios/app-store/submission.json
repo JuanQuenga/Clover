@@ -7,10 +7,10 @@
   "submittedAt": "2026-10-06T11:37:59.594Z",
   "verifiedState": "WAITING_FOR_REVIEW",
   "releaseType": "AFTER_APPROVAL",
-  "apiBaseURL": "https://pm.voltresale.app",
-  "privacyURL": "https://pm.voltresale.app/privacy.html",
-  "supportURL": "https://pm.voltresale.app/privacy.html",
-  "marketingURL": "https://voltresale.app",
+  "apiBaseURL": "https://pm.juanquenga.com",
+  "privacyURL": "https://pm.juanquenga.com/privacy.html",
+  "supportURL": "https://pm.juanquenga.com/privacy.html",
+  "marketingURL": "https://clover.juanquenga.com",
   "reviewVideo": "volt-kiosk-reviewer-walkthrough.mp4",
   "screenshotCount": 5
 }

@@ -57,7 +57,7 @@ export function AuthPage({
         <div className="pointer-events-none absolute -bottom-40 right-0 size-[28rem] rounded-full bg-emerald-400/10 blur-3xl" />
 
         <a href="/" className="relative flex w-fit items-center gap-2">
-          <img src="/brand/donut.svg" alt="" className="size-8" />
+          <img src="/brand/clover.svg" alt="" className="size-8" />
           <span className="text-sm font-semibold">Clover</span>
         </a>
 
@@ -101,7 +101,7 @@ export function AuthPage({
       <section className="relative flex min-h-screen flex-col justify-center px-4 py-12 sm:px-8 lg:px-14">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_45%_at_50%_0%,rgba(16,185,129,0.10),transparent),radial-gradient(ellipse_50%_35%_at_100%_100%,rgba(16,185,129,0.06),transparent)]" />
         <a href="/" className="relative mb-10 flex items-center gap-2 lg:hidden">
-          <img src="/brand/donut.svg" alt="" className="size-8" />
+          <img src="/brand/clover.svg" alt="" className="size-8" />
           <span className="text-sm font-semibold">Clover</span>
         </a>
         <div className="relative mx-auto w-full max-w-[25rem]">

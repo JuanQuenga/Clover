@@ -6,9 +6,9 @@ import { ArrowRight, Chrome, Github, Smartphone } from "lucide-react";
 import { authConfigured } from "./components/app-providers";
 
 export const chromeExtensionDownloadUrl =
-  "https://chromewebstore.google.com/detail/volt/bmgghhmlflbhlnomgnoodpidekpaaifk";
+  "https://chromewebstore.google.com/detail/bmgghhmlflbhlnomgnoodpidekpaaifk";
 export const mobileAppDownloadUrl =
-  "https://apps.apple.com/us/app/volt-scanner/id6771770148";
+  "https://apps.apple.com/us/app/id6771770148";
 export const repositoryUrl = "https://github.com/JuanQuenga/Clover";
 export const supportUrl = `${repositoryUrl}/issues`;
 export const donateUrl = "https://github.com/sponsors/JuanQuenga";
@@ -71,7 +71,7 @@ export function SiteHeaderFrame({
           className="flex items-center gap-2"
           aria-label="Clover home"
         >
-          <img src="/brand/donut.svg" alt="" className="size-8" />
+          <img src="/brand/clover.svg" alt="" className="size-8" />
           <span className="hidden text-sm font-semibold sm:inline">Clover</span>
         </a>
         {isScanner ? (
@@ -155,7 +155,7 @@ export function SiteFooter() {
               className="inline-flex items-center gap-2"
               aria-label="Clover home"
             >
-              <img src="/brand/donut.svg" alt="" className="size-9" />
+              <img src="/brand/clover.svg" alt="" className="size-9" />
               <span className="text-base font-semibold">Clover</span>
             </a>
             <p className="mt-5 text-sm leading-6 text-zinc-300">

@@ -8,12 +8,19 @@ import { CLERK_PUBLISHABLE_KEY } from "../lib/env";
  * into the build, so auth is treated as an optional capability rather than a
  * hard dependency. Anything that calls a Clerk hook must sit behind this flag.
  */
-// The Clover hosts serve public pages; account routes redirect to the existing
-// Clerk primary domain until a separate authentication migration is released.
-const PUBLIC_ONLY_HOSTS = new Set(["clover.juanquenga.com", "donut.juanquenga.com"]);
+// Production Clerk keys encode the trusted frontend API. During the domain
+// transition only mount Clerk on the matching site, never on a redirect alias.
+export function acceptsClerkHost(key: string, hostname: string) {
+  if (!key.startsWith("pk_live_")) return Boolean(key);
+  try {
+    return atob(key.slice(8)) === `clerk.${hostname}$`;
+  } catch {
+    return false;
+  }
+}
 
-export const authConfigured = CLERK_PUBLISHABLE_KEY.length > 0 &&
-  (typeof window === "undefined" || !PUBLIC_ONLY_HOSTS.has(window.location.hostname));
+export const authConfigured = Boolean(CLERK_PUBLISHABLE_KEY) &&
+  (typeof window === "undefined" || acceptsClerkHost(CLERK_PUBLISHABLE_KEY, window.location.hostname));
 
 /** Clerk's own components, dressed like the rest of the site. */
 const clerkAppearance = {

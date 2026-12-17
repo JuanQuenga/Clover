@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
-import { Analytics } from "@vercel/analytics/react";
 import { AppProviders } from "../components/app-providers";
 import { PwaRegistration } from "../components/pwa-registration";
 import "../styles.css";
@@ -36,7 +35,6 @@ function RootComponent() {
       <AppProviders>
         <Outlet />
       </AppProviders>
-      <Analytics />
       <PwaRegistration />
     </>
   );

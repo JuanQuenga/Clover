@@ -2,7 +2,7 @@
 
 Status as checked on September 28, 2026: the account owner completed Shopify App Store registration. Shopify Partner Dashboard still shows the Volt Resale listing as **Draft**. The install screen says the app is under review and disables installation, but the Partner Dashboard has not recorded a submitted listing. Do not describe the app as submitted or approved until the dashboard confirms it.
 
-The embedded audit backend is live on production Convex, the Admin page and privacy policy are live at `voltresale.app`, and Shopify app version `volt-resale-3` is active. A development-store installation opened the embedded page, authenticated the store, returned an empty previous-day audit for September 27, and found **The Draft Snowboard** by title with the expected Shopify Admin product link, inventory, status, and price. A populated previous-day result remains to be checked after a product is created on the prior local calendar day.
+The embedded audit backend is live on production Convex, the Admin page and privacy policy are live at `clover.juanquenga.com`, and Shopify app version `clover-5` is active. A development-store installation opened the embedded page, authenticated the store, returned an empty previous-day audit for September 27, and found **The Draft Snowboard** by title with the expected Shopify Admin product link, inventory, status, and price. A populated previous-day result remains to be checked after a product is created on the prior local calendar day.
 
 ## Account and distribution choices
 
@@ -10,8 +10,8 @@ The embedded audit backend is live on production Convex, the Admin page and priv
 - Associated developer accounts: the user's `juanquenga@gmail.com` account is the only one, per the account owner.
 - Distribution: public app with **limited App Store visibility** so approved merchants install through a direct link.
 - Public support email: `juanquenga@gmail.com`.
-- Website: `https://donut.juanquenga.com`.
-- Privacy policy: `https://donut.juanquenga.com/privacy`.
+- Website: `https://clover.juanquenga.com`.
+- Privacy policy: `https://clover.juanquenga.com/privacy`.
 - Pricing: free access to the Shopify Admin product audit. Check the final listing against any future billing changes.
 
 ## Listing copy draft

@@ -204,7 +204,7 @@ function Sidebar({
         aria-label="Clover dashboard"
         className="flex h-20 shrink-0 items-center gap-3 px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
       >
-        <img src="/brand/donut.svg" alt="" className="size-9" />
+        <img src="/brand/clover.svg" alt="" className="size-9" />
         <span className="text-xl font-bold tracking-tight">
           Clover
         </span>

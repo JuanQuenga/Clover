@@ -66,7 +66,7 @@ async function postShopify<T>(
   if (typeof bridge?.idToken !== "function") {
     throw new Error("Open Clover Resale from Shopify Admin to start the product audit.");
   }
-  // Production requests stay on the app origin. Vercel forwards this narrow
+  // Production requests stay on the app origin. The Cloudflare Worker forwards this narrow
   // route to Convex, which still verifies the Shopify bearer token.
   const base = import.meta.env.DEV
     ? (import.meta.env.VITE_CONVEX_SITE_URL || DEFAULT_CONVEX_SITE_URL).replace(/\/$/, "")

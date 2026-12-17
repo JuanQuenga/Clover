@@ -64,3 +64,4 @@ apps/mobile/ios/Volt.xcodeproj/-Xcc/
 
 # OCR flags pulled with scripts/ocr-flags.mjs (customer photos; never commit)
 .ocr-flags/
+.wrangler/

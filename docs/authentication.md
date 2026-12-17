@@ -1,5 +1,7 @@
 # Authentication and access
 
+See [Clover production domains](domain-migration.md) for the current Clerk issuer and the separate Apple link cutover.
+
 Clover uses Clerk for identity and Convex for authorization, cloud-workspace metadata, cursor delivery, and live dictation drafts. Cloudflare R2 holds private photo bytes. Every signed-in account gets every feature: local iPhone scanning, history, the cloud workspace, and mobile capture sync, with a rolling three-day capture history. See [workspace storage](workspace-storage.md) for retention, quotas, and cleanup. The App Clip uses a short-lived workspace guest grant created by signed-in Chrome.
 
 ## Clerk and Convex

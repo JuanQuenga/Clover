@@ -1,14 +1,15 @@
 import type { ScannerIceServer } from "./ice-servers.ts";
 export type { ScannerIceServer } from "./ice-servers.ts";
 
-export const SCANNER_WEB_APP_URL = "https://donut.juanquenga.com";
+export const SCANNER_WEB_APP_URL = "https://clover.juanquenga.com";
 export const SCANNER_SIGNAL_URL_DEV = "https://adorable-hornet-19.convex.site/api/signal";
 export const SCANNER_SIGNAL_URL_PROD = "https://sincere-trout-414.convex.site/api/signal";
 export const SCANNER_SIGNAL_URL = SCANNER_SIGNAL_URL_PROD;
 export const SCANNER_APP_SCHEME = "volt";
 export const SCANNER_APP_PAIR_URL = `${SCANNER_APP_SCHEME}://pair`;
 // Keep the enrolled App Clip host until the new Clover experience and native releases ship.
-export const SCANNER_APP_CLIP_PAIR_URL = "https://voltresale.app/clip";
+export const NATIVE_LINK_ORIGIN = "https://voltresale.app";
+export const SCANNER_APP_CLIP_PAIR_URL = `${NATIVE_LINK_ORIGIN}/clip`;
 export const SCANNER_PROTOCOL_VERSION = "1.0.0";
 export const SCANNER_PROTOCOL_MAJOR_VERSION = 1;
 export const SCANNER_PROTOCOL_MINOR_VERSION = 0;

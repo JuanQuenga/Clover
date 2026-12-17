@@ -40,7 +40,7 @@ describe("kiosk browsing", () => {
     expect(storeSlugFromInput('paymore-taylor')).toBe('paymore-taylor');
     expect(storeSlugFromInput('taylormi')).toBe('paymore-taylor');
     expect(storeSlugFromInput('southfieldmi')).toBe('paymore-southfield');
-    expect(storeSlugFromInput('pm.voltresale.app/taylormi')).toBe('paymore-taylor');
+    expect(storeSlugFromInput('pm.juanquenga.com/taylormi')).toBe('paymore-taylor');
     expect(storeSlugFromInput('https://pm.voltresale.app/paymore-southfield/requests')).toBe('paymore-southfield');
     for (const input of ['https://taylormi.paymore.com/', 'https://a.b.myshopify.com/', 'http://shop.myshopify.com/', 'https://pm.voltresale.app/abc/other', 'https://pm.voltresale.app/abc?x=1', 'https://evil.example/', 'https://a.b.paymore.com/', 'https://user@paymore-taylor.myshopify.com/', 'https://paymore-taylor.myshopify.com:8443/', 'https://paymore-taylor.myshopify.com/products/item', 'javascript:alert(1)', 'https://paymore-taylor.myshopify.com/?next=evil']) {
       expect(storeSlugFromInput(input)).toBeNull();

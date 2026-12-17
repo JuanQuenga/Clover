@@ -1,0 +1,22 @@
+{
+  "name": "juan-clover",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "AUTH_HOST": "clover.juanquenga.com" },
+  "assets": {
+    "directory": "./apps/web/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "routes": [
+    { "pattern": "clover.juanquenga.com/*", "zone_name": "juanquenga.com" },
+    { "pattern": "donut.juanquenga.com/*", "zone_name": "juanquenga.com" },
+    { "pattern": "volt.juanquenga.com/*", "zone_name": "juanquenga.com" },
+    { "pattern": "voltresale.app/*", "zone_name": "voltresale.app" },
+    { "pattern": "*.voltresale.app/*", "zone_name": "voltresale.app" }
+  ]
+}

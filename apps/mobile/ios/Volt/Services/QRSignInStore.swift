@@ -20,7 +20,7 @@ final class QRSignInStore {
         case signingIn
     }
 
-    static let signInHosts: Set<String> = ["donut.juanquenga.com", "voltresale.app"]
+    static let signInHosts: Set<String> = ["clover.juanquenga.com", "donut.juanquenga.com", "voltresale.app"]
     static let signInPath = "/app-sign-in"
     private static let emailDefaultsKey = "volt.qrSignIn.lastEmail"
     private static let logger = Logger(subsystem: "com.volt.mobile", category: "QRSignIn")
@@ -180,7 +180,7 @@ final class QRSignInStore {
         return email
     }
 
-    /// `https://donut.juanquenga.com/app-sign-in#code=…` → the code. The code rides in
+    /// `https://clover.juanquenga.com/app-sign-in#code=…` → the code. The code rides in
     /// the fragment so it never reaches a web server.
     static func signInCode(from url: URL) -> String? {
         guard url.scheme == "https",

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct PairingSessionSetupContent: View {
-    private let webScannerURLText = "donut.juanquenga.com/clip"
+    private let webScannerURLText = "clover.juanquenga.com/clip"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

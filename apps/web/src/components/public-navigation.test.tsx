@@ -30,7 +30,7 @@ describe("public discovery navigation", () => {
   test("renders the full public header without an auth provider", () => {
     const header = renderToStaticMarkup(<SiteHeaderFrame />);
     expect(header).toContain('aria-label="Clover home"');
-    expect(header).toContain('src="/brand/donut.svg"');
+    expect(header).toContain('src="/brand/clover.svg"');
     expect(header).toContain("Support");
     expect(header).toContain('href="/sign-in"');
     expect(header).not.toContain('href="/dashboard"');

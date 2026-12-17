@@ -85,7 +85,7 @@ function PrivacyPage() {
               with Convex. Private cloud photos are stored
               in a non-public Cloudflare R2 bucket and are accessed through
               short-lived signed URLs. Apple processes App Store purchases, and
-              Vercel hosts Clover&apos;s public website. These providers process data
+              Cloudflare hosts Clover&apos;s public website. These providers process data
               under their own terms and privacy commitments.
             </p>
           </PolicySection>

@@ -1,7 +1,7 @@
 export { storeSlugFromInput as normalizeKioskStore } from '../../../../apps/kiosk/src/store-address';
 
 /** The kiosk's public JSON API, shared with the in-store web portal and the iPad app. */
-export const KIOSK_API_BASE = "https://pm.voltresale.app";
+export const KIOSK_API_BASE = "https://pm.juanquenga.com";
 /** chrome.storage.sync key for the kiosk store whose requests the new tab shows. */
 export const KIOSK_STORE_KEY = "kioskStoreSlug";
 

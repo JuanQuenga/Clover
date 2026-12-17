@@ -33,7 +33,7 @@ const markBuffer = Buffer.from(mark);
 add("apps/web/public/favicon.svg", mark);
 add("apps/web/public/app-icon.svg", appSvg);
 for (const name of [
-  "apps/web/public/brand/donut.svg",
+  "apps/web/public/brand/clover.svg",
   "packages/extension/public/assets/icons/logo-hd.svg",
   "apps/mobile/ios/Volt/Images.xcassets/VoltLogo.imageset/logo-hd.svg",
 ]) add(name, mark);

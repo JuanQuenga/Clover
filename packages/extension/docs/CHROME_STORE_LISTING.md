@@ -65,6 +65,6 @@ ON-PAGE HELPERS
 
 PRIVACY
 
-Most functionality runs locally in the browser. Tabs, bookmarks, and history are read only to populate the command palette and new tab, and are not transmitted. Mobile captures sync only for the signed-in account. Full policy: https://donut.juanquenga.com/privacy
+Most functionality runs locally in the browser. Tabs, bookmarks, and history are read only to populate the command palette and new tab, and are not transmitted. Mobile captures sync only for the signed-in account. Full policy: https://clover.juanquenga.com/privacy
 
 Clover is completely free. All browser tools, cloud workspace sync, and mobile capture features are included for every signed-in account, with three days of rolling capture history.

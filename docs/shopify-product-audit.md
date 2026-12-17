@@ -10,7 +10,7 @@ Clover Resale has a product audit inside Shopify Admin. After installation, the 
 
 ## App configuration
 
-The checked-in `shopify.app.toml` configures the existing public **Volt Resale** app with `read_products`, `write_products` and `write_inventory` (the write scopes let the Retail page rewrite the location code at the end of a SKU when staff move an item), an embedded app URL of `https://donut.juanquenga.com/shopify`, the legacy extension OAuth callback URLs, and production privacy and uninstall webhooks. The app is intended for limited App Store visibility: merchants install from a direct link after Shopify approval.
+The checked-in `shopify.app.toml` configures the existing public **Volt Resale** app with `read_products`, `write_products` and `write_inventory` (the write scopes let the Retail page rewrite the location code at the end of a SKU when staff move an item), an embedded app URL of `https://clover.juanquenga.com/shopify`, the legacy extension OAuth callback URLs, and production privacy and uninstall webhooks. The app is intended for limited App Store visibility: merchants install from a direct link after Shopify approval.
 
 | Webhook topic | Production endpoint |
 | --- | --- |
@@ -25,7 +25,7 @@ Validate the configuration with `pnpm dlx @shopify/cli app config validate`. Rel
 
 ## Authentication and data
 
-The embedded screen loads App Bridge, requests a short-lived Shopify ID token for each API call, and sends it to the same-origin `/api/shopify/admin/*` endpoints. Vercel forwards those three endpoints to production Convex, so the browser does not need a cross-origin connection to Convex. Convex verifies the signature, audience, expiry, issuer, and shop domain before exchanging the ID token for an expiring offline `read_products` token. The access and refresh tokens are encrypted at rest and keyed by shop. Shopify product data is read on demand; the audit does not copy the catalog into Clover's database. No Clover account or Chrome extension is needed to use the Admin audit.
+The embedded screen loads App Bridge, requests a short-lived Shopify ID token for each API call, and sends it to the same-origin `/api/shopify/admin/*` endpoints. The Cloudflare Worker forwards those three endpoints to production Convex, so the browser does not need a cross-origin connection to Convex. Convex verifies the signature, audience, expiry, issuer, and shop domain before exchanging the ID token for an expiring offline `read_products` token. The access and refresh tokens are encrypted at rest and keyed by shop. Shopify product data is read on demand; the audit does not copy the catalog into Clover's database. No Clover account or Chrome extension is needed to use the Admin audit.
 
 The extension's existing connection is separate. It uses Clerk sign-in, the authorization code grant, and encrypted tokens keyed by the Clover account. Its connection screen and Chrome tab group audit continue to work independently of the embedded Admin screen.
 
@@ -39,7 +39,7 @@ Set these on both development and production Convex deployments:
 | `SHOPIFY_CLIENT_SECRET` | Client secret of that Shopify app |
 | `SHOPIFY_TOKEN_ENCRYPTION_KEY` | Distinct random 32-byte key encoded as 64 hexadecimal characters per deployment |
 
-Enter secrets interactively with `pnpm exec convex env set NAME` (add `--prod` for production). Do not put them in the repository or browser environment files. During local development, the frontend's `VITE_CONVEX_SITE_URL` may select a corresponding Convex site. Production uses the same-origin routes defined in both Vercel configurations, which forward to the production deployment.
+Enter secrets interactively with `pnpm exec convex env set NAME` (add `--prod` for production). Do not put them in the repository or browser environment files. During local development, the frontend's `VITE_CONVEX_SITE_URL` may select a corresponding Convex site. Production uses the same-origin routes defined in `cloudflare/worker.mjs`, which forwards to the production deployment.
 
 ## Embedded Admin check
 

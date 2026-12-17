@@ -558,7 +558,7 @@ function BrowserWorkspaceMock() {
         <div className="relative mx-auto max-w-5xl">
           <div className="mb-8 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <img src="/brand/donut.svg" alt="" className="size-8" />
+              <img src="/brand/clover.svg" alt="" className="size-8" />
               <h3 className="text-base font-semibold text-zinc-950">Clover</h3>
             </div>
             <PairingStatus status="paired" />
@@ -698,7 +698,7 @@ function MobileNewTabDemo() {
         <div className="relative">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <img src="/brand/donut.svg" alt="" className="size-7" />
+              <img src="/brand/clover.svg" alt="" className="size-7" />
               <span className="text-sm font-semibold text-zinc-950">Clover</span>
             </div>
             <PairingStatus status="paired" />

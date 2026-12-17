@@ -16,7 +16,7 @@ Guided Access is optional for review. On a physical iPad, open Settings > Access
 Session, connectivity, and privacy
 Start over clears searches, filters, item details, photos, and customer request feedback while retaining the store. After two idle minutes, the app does the same automatically. A notice appears during the final 20 seconds; Keep browsing restarts the timer. Inventory refreshes about every minute. If the network fails, the app reports the problem, retains the last snapshot, and disables requests when stock cannot be confirmed. After five minutes without a valid update, inventory requires a refresh.
 
-Privacy policy is available from the app's Privacy policy control and at https://pm.voltresale.app/privacy.html. No customer names or contact details are requested. Item requests use a temporary random session identifier.
+Privacy policy is available from the app's Privacy policy control and at https://pm.juanquenga.com/privacy.html. No customer names or contact details are requested. Item requests use a temporary random session identifier.
 
 Attached video: volt-kiosk-reviewer-walkthrough.mp4 (3:11), a captioned native iPad Simulator recording. No live request is sent. Pinch zoom and physical-iPad Guided Access are not demonstrated.
 

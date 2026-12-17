@@ -32,7 +32,7 @@ describe("cloud scanner workspace guests", () => {
     const t = convexTest(schema, modules);
     const response = await t.withIdentity({ subject: "clover-clip-owner" }).fetch("/api/app-clip/grants/create", {
       method: "POST",
-      headers: { Authorization: "Bearer test", "Content-Type": "application/json", Origin: "https://donut.juanquenga.com" },
+      headers: { Authorization: "Bearer test", "Content-Type": "application/json", Origin: "https://clover.juanquenga.com" },
       body: JSON.stringify({ label: "Counter" }),
     });
     expect(response.status).toBe(200);

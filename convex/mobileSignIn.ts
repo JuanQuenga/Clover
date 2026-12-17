@@ -1,3 +1,4 @@
+import { NATIVE_LINK_ORIGIN } from "@volt/scanner-protocol";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
@@ -18,7 +19,7 @@ export const MOBILE_SIGN_IN_GLOBAL_WINDOW_MS = 60 * 1000;
 export const MOBILE_SIGN_IN_GLOBAL_MAX_PER_WINDOW = 30;
 const RETAIN_CLOSED_REQUESTS_MS = 24 * 60 * 60 * 1000;
 // Keep QR links on the legacy host until updated iOS binaries and the Clover App Clip experience ship.
-export const MOBILE_SIGN_IN_QR_BASE_URL = "https://voltresale.app/app-sign-in";
+export const MOBILE_SIGN_IN_QR_BASE_URL = `${NATIVE_LINK_ORIGIN}/app-sign-in`;
 
 export function normalizedSignInEmail(value: string) {
   const email = value.trim().toLowerCase();

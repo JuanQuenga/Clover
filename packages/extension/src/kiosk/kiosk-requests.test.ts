@@ -26,7 +26,7 @@ const request = (id: string, status: string, extra: Record<string, unknown> = {}
 test("reads the active queue and drops closed or malformed requests", async () => {
   const fetcher = vi.fn(async () => Response.json({ requests: [request("a", "waiting"), request("b", "found"), request("c", "shown"), { id: "d" }, request("e", "waiting", { imageUrl: "http://insecure/x.jpg" })], serverNow: 5000 }));
   const queue = await fetchKioskQueue("paymore-taylor", fetcher as unknown as typeof fetch);
-  expect(fetcher).toHaveBeenCalledWith("https://pm.voltresale.app/api/requests?store=paymore-taylor", { cache: "no-store" });
+  expect(fetcher).toHaveBeenCalledWith("https://pm.juanquenga.com/api/requests?store=paymore-taylor", { cache: "no-store" });
   expect(queue.requests.map((item) => item.id)).toEqual(["a", "b", "e"]);
   expect(queue.requests[2].imageUrl).toBeNull();
   expect(queue.serverNow).toBe(5000);
@@ -41,7 +41,7 @@ test("surfaces the kiosk's own error message", async () => {
 test("sends Found and Shown as the staff page does", async () => {
   const fetcher = vi.fn(async () => Response.json({}));
   await setKioskRequestStatus("paymore-taylor", "a", "shown", fetcher as unknown as typeof fetch);
-  expect(fetcher).toHaveBeenCalledWith("https://pm.voltresale.app/api/requests", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ storeSlug: "paymore-taylor", id: "a", status: "shown" }) }));
+  expect(fetcher).toHaveBeenCalledWith("https://pm.juanquenga.com/api/requests", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ storeSlug: "paymore-taylor", id: "a", status: "shown" }) }));
 });
 
 test("links to the product in the connected Shopify admin", () => {

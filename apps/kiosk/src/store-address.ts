@@ -28,7 +28,7 @@ export function storeSlugFromInput(value: string): string | null {
     const url = new URL(input.includes('://') ? input : `https://${input}`);
     if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) return null;
     const shop = /^([a-z0-9-]+)\.myshopify\.com$/.exec(url.hostname)?.[1];
-    const kiosk = url.hostname === 'pm.voltresale.app'
+    const kiosk = ['pm.juanquenga.com', 'pm.voltresale.app'].includes(url.hostname)
       ? /^\/([a-z0-9-]+)(?:\/requests)?\/?$/.exec(url.pathname)?.[1]
       : undefined;
     const slug = shop && url.pathname === '/' ? shop : kiosk;

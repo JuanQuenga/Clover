@@ -1,3 +1,4 @@
+import { SCANNER_APP_CLIP_PAIR_URL } from "@volt/scanner-protocol";
 import { chromeProfileAuth } from "./http/chromeProfileAuth";
 import {
   mobileSignInCancelHandler,
@@ -338,7 +339,7 @@ const appClipGrantCreateHandler = httpAction(async (ctx, request) => {
     ...(access.args.name ? { ownerName: access.args.name } : {}),
   });
   // Keep QR links on the legacy host until updated iOS binaries and the Clover App Clip experience ship.
-  const url = new URL("https://voltresale.app/clip");
+  const url = new URL(SCANNER_APP_CLIP_PAIR_URL);
   url.searchParams.set("guestCloudGrant", grant.guestCloudGrant);
   url.searchParams.set("guestCloudExpiresAt", String(grant.expiresAt));
   url.searchParams.set("cloudUrl", new URL(request.url).origin);

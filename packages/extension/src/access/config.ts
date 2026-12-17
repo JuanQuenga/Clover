@@ -29,7 +29,9 @@ export function clerkFrontendApiHostFromPublishableKey(
 
 export const CLERK_SIGN_IN_URL =
   import.meta.env?.WXT_CLERK_SIGN_IN_URL?.trim() ||
-  "https://accounts.voltresale.app/sign-in";
+  (clerkFrontendApiHostFromPublishableKey(CLERK_PUBLISHABLE_KEY) === "clerk.voltresale.app"
+    ? "https://accounts.voltresale.app/sign-in"
+    : "https://accounts.clover.juanquenga.com/sign-in");
 
 // Test instances store the dev-browser JWT on the web app host. Production
 // instances store __client on the Frontend API host.
@@ -42,7 +44,7 @@ export function clerkSyncHost(
   if (publishableKey.startsWith("pk_test_")) return new URL(signInUrl).origin;
   return (
     clerkFrontendApiFromPublishableKey(publishableKey) ||
-    "https://clerk.voltresale.app"
+    "https://clerk.clover.juanquenga.com"
   );
 }
 
@@ -58,7 +60,7 @@ export const CLERK_SYNC_HOST = clerkSyncHost(
 
 export const VOLT_FULL_APP_URL =
   import.meta.env?.WXT_VOLT_FULL_APP_URL?.trim() ||
-  "https://apps.apple.com/us/app/volt-scanner/id6771770148";
+  "https://apps.apple.com/us/app/id6771770148";
 
 export function convexDeploymentUrlFromHttpActionsUrl(httpActionsUrl: string) {
   const url = new URL(httpActionsUrl);

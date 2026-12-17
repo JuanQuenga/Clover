@@ -19,7 +19,7 @@ enum StoreAddress {
         let handle: String
         if host.hasSuffix(".myshopify.com"), url.path.isEmpty || url.path == "/" {
             handle = String(host.dropLast(".myshopify.com".count))
-        } else if host == "pm.voltresale.app",
+        } else if ["pm.juanquenga.com", "pm.voltresale.app"].contains(host),
                   url.path.range(of: "^/[a-z0-9-]+(?:/requests)?/?$", options: .regularExpression) != nil,
                   let component = url.path.split(separator: "/").first {
             handle = String(component)
