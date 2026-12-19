@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import { draftFor, type HandbookEntry } from "@volt/handbook";
 import HandbookPage from "./HandbookPage";
+import HandbookPanel from "./HandbookPanel";
 import { HandbookEditor } from "./HandbookEditor";
 
 const state = vi.hoisted(() => ({ entries: [] as HandbookEntry[] }));
@@ -62,4 +63,64 @@ test("comments keep newlines in a growing textarea and leave Older text alone", 
   expect(html).toContain('<textarea class="handbook-comment-input" rows="1">First line\nSecond line</textarea>');
   expect(html).toContain('<textarea rows="3">Older text</textarea>');
   expect(html).toContain("Shown under the title");
+});
+
+test("the full list exposes individual copy actions and masks login previews including pinned shortcuts", () => {
+  state.entries = [
+    { ...entry("Bargain Bin", "General", 0, false), fields: [
+      { label: "SKU", value: "bin-front", format: "text" },
+      { label: "Barcode", value: "1234567", format: "text" },
+    ] },
+    { ...entry("Console", "Logins", 1), value: "hidden-example" },
+    { ...entry("Store account", "Logins", 2), kind: "secret", username: "example", value: undefined },
+  ];
+  const html = renderToStaticMarkup(<HandbookPage />);
+  expect(html).toContain("SKU");
+  expect(html).toContain("Barcode");
+  expect(html).toContain("bin-front");
+  expect(html).toContain("1234567");
+  expect(html).not.toContain("hidden-example");
+  expect(html).toContain("••••••••");
+  expect(html).toContain("Reveal the Store account password");
+});
+
+test("the sidepanel keeps full handbook access above a compact directory and masks legacy logins", () => {
+  state.entries = [
+    { ...entry("Locations", "General", 0, false), kind: "note", showInList: true,
+      body: "A1: Phones\nA2: Tablets\nA3: Accessories\nA4: Cameras" },
+    { ...entry("Console Login", "General", 1, false), value: "hidden-example" },
+  ];
+  const html = renderToStaticMarkup(<HandbookPanel />);
+  expect(html).toContain("Open full handbook");
+  expect(html).toContain("Cameras");
+  expect(html.indexOf("Open full handbook")).toBeLessThan(html.indexOf("Cameras"));
+  expect(html).not.toContain("hidden-example");
+});
+
+test("inline setup notes retain their visible defaults in both directories", () => {
+  state.entries = [{
+    ...entry("Computer setup", "General", 0, false), kind: "note", showInList: true,
+    body: "**User:** Demo\n**Password:** setup-example",
+  }];
+  for (const view of [<HandbookPanel />, <HandbookPage />]) {
+    const html = renderToStaticMarkup(view);
+    expect(html).toContain("handbook-md");
+    expect(html).toContain("setup-example");
+  }
+});
+
+test("login previews show usernames while masking passcodes and plural login titles", () => {
+  state.entries = [
+    { ...entry("Store Logins", "General", 0), value: "private-example" },
+    { ...entry("Console", "Accounts", 1), fields: [
+      { label: "Username", value: "example-user", format: "text" },
+      { label: "PIN", value: "private-pin", format: "text" },
+    ] },
+  ];
+  for (const view of [<HandbookPanel />, <HandbookPage />]) {
+    const html = renderToStaticMarkup(view);
+    expect(html).toContain("example-user");
+    expect(html).not.toContain("private-");
+    expect(html).toContain('role="status"');
+  }
 });

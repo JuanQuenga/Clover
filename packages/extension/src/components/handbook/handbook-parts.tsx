@@ -2,11 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import {
   Check,
+  ChevronRight,
   Copy,
   Eye,
   EyeOff,
   FileText,
   KeyRound,
+  Laptop,
+  Map,
+  Barcode,
   ListChecks,
   MapPin,
   Navigation,
@@ -14,6 +18,7 @@ import {
   Siren,
   StickyNote,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
 import {
@@ -31,6 +36,7 @@ import {
 } from "@volt/handbook";
 import { cn } from "../../lib/utils";
 import "./handbook.css";
+import "./handbook-directory.css";
 
 const COPIED_MS = 1500;
 const REVEAL_MS = 5 * 60_000;
@@ -38,10 +44,12 @@ const REVEAL_MS = 5 * 60_000;
 export function CopyButton({
   getText,
   label = "Copy",
+  subject,
   className,
 }: {
   getText: () => string | Promise<string>;
   label?: string;
+  subject?: string;
   className?: string;
 }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
@@ -59,10 +67,13 @@ export function CopyButton({
     timer.current = window.setTimeout(() => setState("idle"), COPIED_MS);
   };
 
+  const description = subject ? `Copy ${subject}` : label;
+  const feedback = state === "failed" ? "Copy failed" : state === "copied" ? "Copied" : "";
   return (
-    <button type="button" className={cn("handbook-button", className)} onClick={() => void copy()}>
-      {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      <span>{state === "copied" ? "Copied" : state === "failed" ? "Failed" : label}</span>
+    <button type="button" className={cn("handbook-button handbook-copy", className)} title={feedback || description} aria-label={description} onClick={() => void copy()}>
+      {state === "copied" ? <Check aria-hidden="true" /> : state === "failed" ? <X aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      <span>{feedback || label}</span>
+      <span className="sr-only" role="status">{feedback}</span>
     </button>
   );
 }
@@ -119,7 +130,7 @@ export function SecretFields({ entry }: { entry: HandbookEntry }) {
             <span className="handbook-field-name">Username</span>
             <span className="handbook-field-value">{entry.username}</span>
           </span>
-          <span className="handbook-row-actions"><CopyButton getText={() => entry.username ?? ""} /></span>
+          <span className="handbook-row-actions"><CopyButton subject={`${entry.title} username`} getText={() => entry.username ?? ""} /></span>
         </div>
       ) : null}
       <div className="handbook-field-item">
@@ -137,24 +148,35 @@ export function SecretFields({ entry }: { entry: HandbookEntry }) {
           >
             {revealed ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
           </button>
-          <CopyButton getText={copySecret} />
+          <CopyButton subject={`${entry.title} password`} getText={copySecret} />
         </span>
       </div>
     </div>
   );
 }
 
+// Older handbooks may store logins as ordinary quick values. This only masks
+// their list previews. Only secret entries use the reveal mutation.
+function maskPreview(entry: HandbookEntry, field: HandbookField) {
+  if (field.format !== "text") return false;
+  const sensitive = /\b(?:passwords?|passcodes?|pins?|pass)\b/i;
+  if (sensitive.test(field.label ?? "")) return true;
+  if (/^(?:user(?:name)?|e-?mail)$/i.test(field.label?.trim() ?? "")) return false;
+  return /^(?:logins?|passwords?|accounts?)$/i.test(entry.category.trim())
+    || /\blogins?\b/i.test(entry.title) || sensitive.test(entry.title);
+}
+
 /** A value entry's values as labeled rows, each with Copy (and Open in Maps for addresses). */
-export function ValueFields({ entry }: { entry: HandbookEntry }) {
+export function ValueFields({ entry, preview }: { entry: HandbookEntry; preview?: boolean }) {
   return (
     <div className="handbook-fields">
       {entryFields(entry).map((field, index) => (
         <div key={index} className="handbook-field-item">
           <span className="handbook-field-text">
             {field.label ? <span className="handbook-field-name">{field.label}</span> : null}
-            <FieldText field={field} className="handbook-field-value" />
+            <FieldText field={field} masked={preview && maskPreview(entry, field)} className="handbook-field-value" />
           </span>
-          <span className="handbook-row-actions"><FieldActions field={field} /></span>
+          <span className="handbook-row-actions"><FieldActions field={field} title={entry.title} /></span>
         </div>
       ))}
     </div>
@@ -162,8 +184,8 @@ export function ValueFields({ entry }: { entry: HandbookEntry }) {
 }
 
 /** Labeled rows for a login or a multi-value entry. */
-export function EntryFields({ entry }: { entry: HandbookEntry }) {
-  return entry.kind === "secret" ? <SecretFields entry={entry} /> : <ValueFields entry={entry} />;
+export function EntryFields({ entry, preview }: { entry: HandbookEntry; preview?: boolean }) {
+  return entry.kind === "secret" ? <SecretFields entry={entry} /> : <ValueFields entry={entry} preview={preview} />;
 }
 
 export function EntryIcon({ entry }: { entry: HandbookEntry }) {
@@ -171,7 +193,12 @@ export function EntryIcon({ entry }: { entry: HandbookEntry }) {
   const format = valueFormatOf(entry);
   const [Icon, tone] = entry.kind === "secret" ? [KeyRound, "violet"]
     : entry.kind === "guide" ? [ListChecks, "blue"]
+      : /\blocations?\b/.test(title) ? [Map, "green"]
+      : /\b(computer|mac|laptop)\b/.test(title) ? [Laptop, "stone"]
+      : /\baddress\b/.test(title) ? [MapPin, "sky"]
       : entry.kind === "note" ? [FileText, "amber"]
+      : entry.fields?.some((field) => /sku|barcode/i.test(field.label ?? "")) ? [Barcode, "stone"]
+      : /\blogin\b/.test(title) ? [KeyRound, "violet"]
         : /police|emergency/.test(title) ? [Siren, "red"]
           : format === "phone" || /phone|call|line/.test(title) ? [Phone, "green"]
             : format === "address" ? [MapPin, "sky"]
@@ -270,7 +297,8 @@ export function VariantToggle({
 }
 
 /** A value: an address on two lines (street, then city/state/ZIP); anything else wraps. */
-export function FieldText({ field, className }: { field: HandbookField; className?: string }) {
+export function FieldText({ field, className, masked }: { field: HandbookField; className?: string; masked?: boolean }) {
+  if (masked) return <span className={cn(className, "is-masked")}>••••••••</span>;
   if (field.format === "address") {
     return (
       <span className={cn("handbook-value-text", className)}>
@@ -282,7 +310,7 @@ export function FieldText({ field, className }: { field: HandbookField; classNam
 }
 
 /** Copy, plus "Open in Maps" for addresses. */
-export function FieldActions({ field }: { field: HandbookField }) {
+export function FieldActions({ field, title }: { field: HandbookField; title: string }) {
   return (
     <>
       {field.format === "address" ? (
@@ -297,21 +325,21 @@ export function FieldActions({ field }: { field: HandbookField }) {
           <Navigation aria-hidden="true" />
         </a>
       ) : null}
-      <CopyButton getText={() => fieldDisplayValue(field)} />
+      <CopyButton subject={field.label ? `${title} ${field.label}` : title} getText={() => fieldDisplayValue(field)} />
     </>
   );
 }
 
 /** A single-value entry's value. */
-export function ValueText({ entry, className }: { entry: HandbookEntry; className?: string }) {
+export function ValueText({ entry, className, preview }: { entry: HandbookEntry; className?: string; preview?: boolean }) {
   const [field] = entryFields(entry);
-  return field ? <FieldText field={field} className={className} /> : null;
+  return field ? <FieldText field={field} masked={preview && maskPreview(entry, field)} className={className} /> : null;
 }
 
 /** A single-value entry's actions. */
 export function ValueActions({ entry }: { entry: HandbookEntry }) {
   const [field] = entryFields(entry);
-  return field ? <FieldActions field={field} /> : null;
+  return field ? <FieldActions field={field} title={entry.title} /> : null;
 }
 
 function InlineNodes({ nodes }: { nodes: Inline[] }) {
@@ -365,5 +393,26 @@ export function MarkdownView({ source }: { source: string }) {
         );
       })}
     </div>
+  );
+}
+
+/** The copy button covers the row. The chevron opens its details separately. */
+export function QuickValueRow({ entry, onOpen }: { entry: HandbookEntry; onOpen: (id: HandbookEntryId) => void }) {
+  return (
+    <>
+      <EntryIcon entry={entry} />
+      <span className="handbook-row-text">
+        <span className="handbook-row-label">{entry.title}</span>
+        <ValueText preview entry={entry} className="handbook-row-value is-wrapping" />
+        {entry.comment ? <span className="handbook-row-note">{entry.comment}</span> : null}
+      </span>
+      <span className="handbook-row-actions">
+        <ValueActions entry={entry} />
+        <button type="button" className="handbook-button is-icon" onClick={() => onOpen(entry._id)}
+          title={`Open ${entry.title}`} aria-label={`Open ${entry.title}`}>
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </span>
+    </>
   );
 }

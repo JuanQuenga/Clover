@@ -1,0 +1,125 @@
+/* Shared browsing styles. Article and editor controls keep their full labels. */
+.handbook-directory {
+  --directory-line: rgb(255 255 255 / 9%);
+  --directory-muted: #a8aba9;
+  --directory-accent: #72dda3;
+  --directory-surface: rgb(255 255 255 / 3.5%);
+}
+
+@media (prefers-color-scheme: light) {
+  .handbook-directory {
+    --directory-line: rgb(28 25 23 / 11%);
+    --directory-muted: #625f5b;
+    --directory-accent: #157744;
+    --directory-surface: rgb(15 23 42 / 3%);
+  }
+}
+
+.handbook-directory .handbook-section-title {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  color: var(--directory-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .1em;
+}
+
+.handbook-directory .handbook-section-title::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--directory-line);
+}
+
+.handbook-directory .handbook-card { padding: 0; }
+.handbook-directory .handbook-row { gap: 10px; }
+.handbook-directory .handbook-icon {
+  height: 20px;
+  width: 20px;
+  background: transparent;
+  color: var(--directory-muted);
+}
+.handbook-directory .handbook-icon svg { height: 17px; width: 17px; }
+.handbook-directory .is-pinned .handbook-icon { color: var(--directory-accent); }
+.handbook-directory .handbook-row-label { color: var(--directory-muted); font-size: 12px; }
+.handbook-directory .handbook-row-value { font-size: 14px; font-weight: 600; }
+.handbook-directory .handbook-inline-page .handbook-md { padding-left: 30px; }
+.handbook-directory .handbook-md { font-size: 13px; gap: 3px; line-height: 1.65; }
+.handbook-directory .handbook-md :is(h2,h3,h4) { font-size: 13px; }
+.handbook-directory .handbook-md strong { font-weight: 550; }
+.handbook-directory .handbook-md p strong { color: var(--directory-muted); }
+.handbook-directory .handbook-row-actions .handbook-button {
+  border: none;
+  background: transparent;
+  color: var(--directory-muted);
+  width: 30px;
+  padding: 0;
+}
+.handbook-directory .handbook-row-actions .handbook-button:hover {
+  background: var(--directory-line);
+  color: var(--directory-accent);
+}
+.handbook-directory .handbook-row-actions .handbook-button svg { height: 15px; width: 15px; }
+.handbook-directory .handbook-row-actions .handbook-button span {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.handbook-directory .handbook-fields { gap: 1px; }
+.handbook-directory .handbook-field-item { background: none; padding: 0; }
+.handbook-directory .handbook-field-text {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+.handbook-directory .handbook-field-name {
+  color: var(--directory-muted);
+  font-size: 12px;
+  min-width: 62px;
+}
+.handbook-directory .handbook-field-value { font-weight: 500; }
+.handbook-directory .handbook-locations dt {
+  background: transparent;
+  color: var(--directory-accent);
+  text-align: left;
+  padding: 1px 0;
+  min-width: 28px;
+}
+.handbook-directory .handbook-locations > button {
+  width: auto;
+  background: none;
+  color: var(--directory-accent);
+  padding: 5px 0 0;
+}
+.handbook-directory .handbook-locations > button:hover { text-decoration: underline; }
+.handbook-panel .handbook-inline-page .handbook-locations { padding-left: 30px; }
+.handbook-panel .handbook-inline-page .handbook-row { padding-bottom: 4px; }
+.handbook-panel.handbook-directory { gap: 15px; padding-top: 10px; }
+.handbook-tools .handbook-button { width: 40px; }
+.handbook-tools .handbook-button svg { width: 16px; height: 16px; }
+
+/* Stretch the native button's hit area to its nearest value row. Sibling
+   controls stay above it so opening, reordering and revealing never copy. */
+.handbook-directory :is(.handbook-field-item, .handbook-row):has(> .handbook-row-actions > .handbook-copy) {
+  position: relative;
+  isolation: isolate;
+}
+.handbook-directory :is(.handbook-field-item, .handbook-row) > .handbook-row-actions > .handbook-copy::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.handbook-directory .handbook-row-actions > .handbook-copy:hover::after { background: rgb(128 128 128 / 8%); }
+.handbook-directory .handbook-row-actions > .handbook-copy:focus-visible::after { outline: 2px solid #22c55e; }
+.handbook-row-actions > .handbook-button:not(.handbook-copy),
+.handbook-row > .handbook-reveal-on-hover {
+  position: relative;
+  z-index: 1;
+}

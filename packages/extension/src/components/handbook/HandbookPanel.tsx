@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import { BookOpen, ChevronLeft, ChevronRight, ExternalLink, LogIn, Search, Sparkles } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
@@ -16,12 +16,13 @@ import { HANDBOOK_OPEN_ENTRY_KEY, HANDBOOK_PAGE_PATH } from "../../domain/handbo
 import { useHandbookCategoryOrder, useHandbookEntries } from "../../hooks/useHandbookEntries";
 import { cn } from "../../lib/utils";
 import { SidepanelSignInCard, useSidepanelSignIn, useSidepanelSignedIn } from "../access/ExtensionAccess";
+import { NoteBody } from "./LocationList";
 import SidepanelLayout from "../sidepanel/SidepanelLayout";
 import {
   EntryFields,
+  QuickValueRow,
   EntryIcon,
   GuideWarning,
-  MarkdownView,
   StepDetails,
   StepNumber,
   ValueActions,
@@ -55,6 +56,7 @@ export default function HandbookPanel(_props: { onClose?: () => void }) {
 }
 
 function HandbookReader() {
+  const [query, setQuery] = useState("");
   const entriesState = useHandbookEntries();
   const [openId, setOpenId] = useState<HandbookEntryId | null>(null);
 
@@ -95,12 +97,15 @@ function HandbookReader() {
   const openEntry = entriesState.data.find((entry) => entry._id === openId);
   if (openEntry?.kind === "guide") return <GuideView key={openEntry._id} entry={openEntry} onBack={() => setOpenId(null)} />;
   if (openEntry) return <EntryView key={openEntry._id} entry={openEntry} onBack={() => setOpenId(null)} />;
-  return <HandbookList entries={entriesState.data} onOpen={setOpenId} />;
+  return <HandbookList query={query} setQuery={setQuery} entries={entriesState.data} onOpen={setOpenId} />;
 }
 
-function HandbookList({ entries, onOpen }: { entries: HandbookEntry[]; onOpen: (id: HandbookEntryId) => void }) {
-  const [query, setQuery] = useState("");
+function HandbookList({ entries, onOpen, query, setQuery }: { query: string; setQuery: (value: string) => void; entries: HandbookEntry[]; onOpen: (id: HandbookEntryId) => void }) {
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    listRef.current?.closest("[data-radix-scroll-area-viewport]")?.scrollTo({ top: 0 });
+  }, [query]);
   const addStarterEntries = useMutation(api.handbook.addStarterEntries);
   const [adding, setAdding] = useState(false);
 
@@ -115,7 +120,6 @@ function HandbookList({ entries, onOpen }: { entries: HandbookEntry[]; onOpen: (
   }, []);
 
   const categoryOrder = useHandbookCategoryOrder();
-  // No category chips: the sections below list pinned entries, then every category in the saved order.
   const groups = useMemo(() => groupHandbook(filterHandbook(entries, query, { kind: "all" }), categoryOrder), [entries, query, categoryOrder]);
 
   const addStarters = async () => {
@@ -142,8 +146,8 @@ function HandbookList({ entries, onOpen }: { entries: HandbookEntry[]; onOpen: (
   }
 
   return (
-    <SidepanelLayout className="handbook-scroll bg-transparent">
-      <div className="handbook-panel">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="handbook-tools">
         <label className="handbook-search">
           <Search aria-hidden="true" />
           <input
@@ -151,36 +155,36 @@ function HandbookList({ entries, onOpen }: { entries: HandbookEntry[]; onOpen: (
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search the handbook…"
+            placeholder="Search handbook"
             aria-label="Search the handbook"
           />
           <kbd className="handbook-kbd">/</kbd>
         </label>
-
-
-        {groups.length ? groups.map((group) => (
-          <section key={group.key} className="handbook-section">
-            <h2 className="handbook-section-title">{group.title}</h2>
-            <div className="mobile-scanner-card handbook-card">
-              {group.entries.map((entry) => (
-                <EntryRow key={entry._id} entry={entry} onOpen={onOpen} />
-              ))}
-            </div>
-          </section>
-        )) : (
-          <p className="handbook-empty-search">No entries match “{query}”.</p>
-        )}
-
-        <button type="button" className="top-offers-secondary-action handbook-footer-action" onClick={openFullHandbook}>
+        <button type="button" className="handbook-button" onClick={openFullHandbook} aria-label="Open full handbook" title="Open full handbook">
           <ExternalLink aria-hidden="true" />
-          Open full handbook
         </button>
       </div>
-    </SidepanelLayout>
+      <SidepanelLayout className="handbook-scroll min-h-0 flex-1 bg-transparent">
+        <div ref={listRef} className="handbook-panel handbook-directory">
+          {groups.length ? groups.map((group) => (
+            <section key={group.key} className={cn("handbook-section", group.key === "pinned" && "is-pinned")}>
+              <h2 className="handbook-section-title">{group.title}</h2>
+              <div className="handbook-card">
+                {group.entries.map((entry) => (
+                  <EntryRow query={query} key={entry._id} entry={entry} onOpen={onOpen} />
+                ))}
+              </div>
+            </section>
+          )) : (
+            <p className="handbook-empty-search">No entries match “{query}”.</p>
+          )}
+        </div>
+      </SidepanelLayout>
+    </div>
   );
 }
 
-function EntryRow({ entry, onOpen }: { entry: HandbookEntry; onOpen: (id: HandbookEntryId) => void }) {
+function EntryRow({ entry, onOpen, query }: { query: string; entry: HandbookEntry; onOpen: (id: HandbookEntryId) => void }) {
   // A note marked "show in list" is read right here; its title still opens it on its own.
   if (entry.kind === "note" && entry.showInList) {
     return (
@@ -190,7 +194,7 @@ function EntryRow({ entry, onOpen }: { entry: HandbookEntry; onOpen: (id: Handbo
           <span className="handbook-row-text"><span className="handbook-row-value">{entry.title}</span></span>
           <ChevronRight className="handbook-row-chevron" aria-hidden="true" />
         </button>
-        <MarkdownView source={entry.body ?? ""} />
+        <NoteBody source={entry.body ?? ""} query={query} />
       </div>
     );
   }
@@ -206,52 +210,20 @@ function EntryRow({ entry, onOpen }: { entry: HandbookEntry; onOpen: (id: Handbo
       </button>
     );
   }
-  // Clicking the row's text opens the entry. The title is the real (keyboard) button;
-  // values and their copy buttons sit outside it, so no button is nested in another.
-  const openOnClick = (event: MouseEvent) => {
-    // Buttons and links do their own thing, and selecting text (to copy it by hand) doesn't open.
-    if ((event.target as Element).closest("button, a") || window.getSelection()?.toString()) return;
-    onOpen(entry._id);
-  };
-  // With labeled rows the title is the heading (bold); a single value is the headline instead.
-  const title = (
-    <button
-      type="button"
-      className={cn("handbook-row-title", hasFieldRows(entry) ? "handbook-row-value" : "handbook-row-label")}
-      onClick={() => onOpen(entry._id)}
-      aria-label={`Open ${entry.title}`}
-    >
-      <span className="handbook-row-label-text">{entry.title}</span>
-    </button>
-  );
-  const comment = entry.comment ? <span className="handbook-row-note">{entry.comment}</span> : null;
-
-  // Logins and multi-value entries: the title and comment, then one labeled row per value.
-  if (hasFieldRows(entry)) {
-    return (
-      <div className="handbook-row is-fields">
-        <div className="handbook-row-open" onClick={openOnClick}>
-          <EntryIcon entry={entry} />
-          <span className="handbook-row-text">
-            {title}
-            {comment}
-            <EntryFields entry={entry} />
-          </span>
-        </div>
-      </div>
-    );
+  if (!hasFieldRows(entry)) {
+    return <div className="handbook-row"><QuickValueRow entry={entry} onOpen={onOpen} /></div>;
   }
   return (
-    <div className="handbook-row">
-      <div className="handbook-row-open" onClick={openOnClick}>
-        <EntryIcon entry={entry} />
-        <span className="handbook-row-text">
-          {title}
-          <span className="handbook-row-value is-wrapping"><ValueText entry={entry} /></span>
-          {comment}
-        </span>
+    <div className="handbook-row is-fields">
+      <EntryIcon entry={entry} />
+      <div className="handbook-row-text">
+        <button type="button" className="handbook-row-title handbook-row-value" onClick={() => onOpen(entry._id)}
+          aria-label={`Open ${entry.title}`}>
+          <span className="handbook-row-label-text">{entry.title}</span>
+        </button>
+        {entry.comment ? <span className="handbook-row-note">{entry.comment}</span> : null}
+        <EntryFields preview entry={entry} />
       </div>
-      <span className="handbook-row-actions"><ValueActions entry={entry} /></span>
     </div>
   );
 }
@@ -281,7 +253,7 @@ function EntryView({ entry, onBack }: { entry: HandbookEntry; onBack: () => void
           </div>
         ) : null}
         {entry.kind === "note" ? (
-          <div className="mobile-scanner-card handbook-card handbook-page-body"><MarkdownView source={entry.body ?? ""} /></div>
+          <div className="mobile-scanner-card handbook-card handbook-page-body"><NoteBody source={entry.body ?? ""} /></div>
         ) : entry.body ? (
           // Notes left on a quick value or login that were too long to fold into its comment.
           <section className="handbook-section">

@@ -21,8 +21,6 @@ import { api } from "../../../../../convex/_generated/api";
 import {
   draftFor,
   emptyField,
-  entryFields,
-  fieldDisplayValue,
   filterHandbook,
   formatHandbookUpdated,
   groupHandbook,
@@ -43,15 +41,16 @@ import { cn } from "../../lib/utils";
 import { ExtensionAccountControl, SidepanelSignInCard, useSidepanelSignIn, useSidepanelSignedIn } from "../access/ExtensionAccess";
 import {
   EntryFields,
+  QuickValueRow,
   EntryIcon,
   GuideWarning,
-  MarkdownView,
   StepDetails,
   StepNumber,
   ValueActions,
   ValueText,
   VariantToggle,
 } from "./handbook-parts";
+import { NoteBody } from "./LocationList";
 import { HandbookEditor } from "./HandbookEditor";
 import "./handbook-page.css";
 
@@ -170,7 +169,7 @@ function HandbookLayout({ entries }: { entries: HandbookEntry[] }) {
   const { brand } = useExtensionBrand();
 
   return (
-    <div className="handbook-page-grid">
+    <div className={cn("handbook-page-grid", view.kind === "list" && "is-browsing")}>
       <aside className="handbook-nav">
         <div className="handbook-brand">
           <img src={brand.iconUrl} alt="" />
@@ -213,10 +212,10 @@ function HandbookLayout({ entries }: { entries: HandbookEntry[] }) {
           <PanelRight />
           <span>Open in sidepanel</span>
         </button>
-        <button type="button" className="handbook-nav-item is-accent" onClick={() => openNew()}>
+        {view.kind !== "list" ? <button type="button" className="handbook-nav-item is-accent" onClick={() => openNew()}>
           <Plus />
           <span>New entry</span>
-        </button>
+        </button> : null}
       </aside>
 
       <main className="handbook-main">
@@ -231,8 +230,13 @@ function HandbookLayout({ entries }: { entries: HandbookEntry[] }) {
               placeholder={`Search ${entries.length} ${entries.length === 1 ? "entry" : "entries"}…`}
               aria-label="Search the handbook"
             />
-            <kbd className="handbook-kbd">⌘K</kbd>
+            <kbd className="handbook-kbd">{navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}</kbd>
           </label>
+          {view.kind === "list" ? (
+            <button type="button" className="handbook-button is-primary handbook-new" onClick={() => openNew()}>
+              <Plus aria-hidden="true" /> New entry
+            </button>
+          ) : null}
           <ExtensionAccountControl sharedClerkContext />
         </div>
 
@@ -264,16 +268,9 @@ function HandbookLayout({ entries }: { entries: HandbookEntry[] }) {
         )}
       </main>
 
-      <Rail entries={entries} selected={selected} onOpen={(id) => setView({ kind: "article", id })} />
+      {view.kind !== "list" ? <Rail entries={entries} selected={selected} onOpen={(id) => setView({ kind: "article", id })} /> : null}
     </div>
   );
-}
-
-function rowSummary(entry: HandbookEntry) {
-  return entry.kind === "guide" ? guideSummary(entry)
-    : entry.kind === "note" ? noteSummary(entry)
-      : entry.kind === "secret" ? entry.username ?? entry.secretPreview
-        : entryFields(entry).map(fieldDisplayValue).join(" · ");
 }
 
 function EntryList({ entries, categoryOrder, query, onOpen }: {
@@ -287,11 +284,11 @@ function EntryList({ entries, categoryOrder, query, onOpen }: {
   const groups = useMemo(() => groupHandbook(entries, categoryOrder), [entries, categoryOrder]);
   if (!groups.length) return <p className="handbook-empty-search">No entries match “{query}”.</p>;
   return (
-    <div className="handbook-list">
+    <div className="handbook-list handbook-directory">
       {groups.map((group) => (
-        <section key={group.key} className="handbook-section">
+        <section key={group.key} className={cn("handbook-section", group.key === "pinned" && "is-pinned")}>
           <h2 className="handbook-section-title">{group.title}</h2>
-          <div className="mobile-scanner-card handbook-card">
+          <div className="handbook-card">
             {group.entries.map((entry, index) => {
               // `order` is shared across categories, so in the mixed Pinned group an arrow swaps
               // with the nearest pinned entry of the same category; elsewhere, the next entry.
@@ -304,19 +301,26 @@ function EntryList({ entries, categoryOrder, query, onOpen }: {
                 const neighbor = neighborFor(offset)!._id;
                 void reorder({ ids: offset < 0 ? [entry._id, neighbor] : [neighbor, entry._id] });
               };
+              const inline = entry.kind === "note" && entry.showInList;
+              const fields = hasFieldRows(entry);
+              const summary = inline ? null : entry.kind === "note" ? noteSummary(entry)
+                : entry.kind === "guide" ? guideSummary(entry) : null;
               return (
                 <div key={entry._id} className="handbook-row handbook-list-row">
-                  <button type="button" className="handbook-list-open" onClick={() => onOpen(entry._id)}>
-                    <EntryIcon entry={entry} />
-                    <span className="handbook-row-text">
-                      <span className="handbook-row-value">
-                        {entry.title}
-                        {entry.pinned ? <Pin className="handbook-pin-mark" aria-label="Pinned" /> : null}
+                  {entry.kind === "value" && !fields ? (
+                    <QuickValueRow entry={entry} onOpen={onOpen} />
+                  ) : (
+                    <button type="button" className="handbook-list-open" onClick={() => onOpen(entry._id)}>
+                      <EntryIcon entry={entry} />
+                      <span className="handbook-row-text">
+                        <span className="handbook-row-value">
+                          {entry.title}
+                        </span>
+                        {summary ? <span className="handbook-row-label">{summary}</span> : null}
+                        {entry.comment ? <span className="handbook-row-note">{entry.comment}</span> : null}
                       </span>
-                      <span className="handbook-row-label">{rowSummary(entry)}</span>
-                      {entry.comment ? <span className="handbook-row-note">{entry.comment}</span> : null}
-                    </span>
-                  </button>
+                    </button>
+                  )}
                   <span className="handbook-row-actions handbook-reveal-on-hover">
                     <button
                       type="button"
@@ -335,6 +339,8 @@ function EntryList({ entries, categoryOrder, query, onOpen }: {
                       <ArrowDown aria-hidden="true" />
                     </button>
                   </span>
+                  {fields ? <EntryFields preview entry={entry} /> : null}
+                  {inline ? <NoteBody source={entry.body ?? ""} query={query} /> : null}
                 </div>
               );
             })}
@@ -411,7 +417,7 @@ function Article({ entry, onBack, onEdit }: { entry: HandbookEntry; onBack: () =
       ) : null}
 
       {entry.kind === "note" ? (
-        <div className="mobile-scanner-card handbook-card handbook-page-body"><MarkdownView source={entry.body ?? ""} /></div>
+        <div className="mobile-scanner-card handbook-card handbook-page-body"><NoteBody source={entry.body ?? ""} /></div>
       ) : entry.kind === "guide" && entry.body ? (
         <p className="handbook-guide-body">{entry.body}</p>
       ) : entry.body ? (
@@ -438,12 +444,12 @@ function Rail({ entries, selected, onOpen }: { entries: HandbookEntry[]; selecte
           {quick.map((entry) => hasFieldRows(entry) ? (
             <div key={entry._id} className="handbook-mini">
               <span className="handbook-row-label">{entry.title}</span>
-              <EntryFields entry={entry} />
+              <EntryFields preview entry={entry} />
             </div>
           ) : (
             <div key={entry._id} className="handbook-mini">
               <span className="handbook-row-label">{entry.title}</span>
-              <ValueText entry={entry} className="handbook-mini-value" />
+              <ValueText preview entry={entry} className="handbook-mini-value" />
               <span className="handbook-row-actions"><ValueActions entry={entry} /></span>
             </div>
           ))}

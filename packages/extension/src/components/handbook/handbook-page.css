@@ -168,15 +168,6 @@
   color: #4ade80;
 }
 
-.handbook-pin-mark {
-  display: inline;
-  height: 12px;
-  margin-left: 6px;
-  opacity: 0.6;
-  vertical-align: -1px;
-  width: 12px;
-}
-
 .handbook-reveal-on-hover {
   opacity: 0;
   transition: opacity 120ms ease;
@@ -760,4 +751,93 @@
   .handbook-bubble-link button { color: #15803d; }
   .handbook-slash-icon { border-color: rgba(15, 23, 42, 0.12); }
   .handbook-page-rich-frame .cm-editor .handbook-slash-menu .cm-completionDetail { color: #a8a29e; }
+}
+
+.handbook-main > :is(.handbook-list, .handbook-article, .handbook-editor, .handbook-main-top) {
+  width: 100%;
+  max-width: 840px;
+  margin-inline: auto;
+}
+
+.handbook-list-row {
+  flex-wrap: wrap;
+  padding: 14px 2px;
+}
+
+.handbook-list-row > .handbook-fields,
+.handbook-list-row > .handbook-md,
+.handbook-list-row > .handbook-locations {
+  flex-basis: 100%;
+  padding-left: 30px;
+  margin-top: 0;
+}
+
+.handbook-list-row > .handbook-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.handbook-list-row .handbook-row-label { font-size: 12px; }
+
+
+@media (hover: none) {
+  .handbook-reveal-on-hover { opacity: 1; }
+}
+
+.handbook-page-grid.is-browsing {
+  grid-template-columns: 212px minmax(0, 1fr);
+}
+
+.is-browsing .handbook-main { gap: 26px; padding: 26px 36px; }
+.is-browsing .handbook-main > :is(.handbook-list, .handbook-main-top) { max-width: 1100px; }
+.is-browsing .handbook-main-top .handbook-search { min-width: 0; }
+.handbook-main-top .handbook-new { height: 38px; padding-inline: 15px; }
+.handbook-list .handbook-section { min-width: 0; }
+
+.handbook-list .handbook-list-row > .handbook-row-actions:not(.handbook-reveal-on-hover) { order: 1; }
+.handbook-list .handbook-list-row > :is(.handbook-fields,.handbook-md,.handbook-locations) { order: 2; }
+.handbook-list .handbook-section-title { font-size: 12px; }
+.handbook-list .handbook-row-value { font-size: 15px; }
+.handbook-list .handbook-field-value, .handbook-list .handbook-md { font-size: 14px; }
+.handbook-list .handbook-list-row > .handbook-fields { gap: 6px 10px; }
+.handbook-list .handbook-field-item { background: var(--directory-surface); padding: 5px 8px 5px 12px; }
+.handbook-list .handbook-field-text { flex-direction: column; }
+.handbook-list .handbook-field-name { font-size: 11px; }
+.handbook-list .handbook-list-row > .handbook-row-actions { align-self: center; }
+.handbook-list .handbook-list-open { min-width: min(150px,100%); }
+.handbook-list .is-pinned .handbook-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(330px,100%), 1fr));
+  gap: 12px;
+}
+.handbook-list .is-pinned .handbook-list-row {
+  background: var(--directory-surface);
+  border: 1px solid var(--directory-line);
+  border-radius: 14px;
+  padding: 16px;
+}
+.handbook-list .is-pinned .handbook-icon {
+  width: 36px;
+  height: 36px;
+  background: rgb(34 197 94 / 9%);
+  border-radius: 10px;
+}
+.handbook-list .is-pinned .handbook-row-text { gap: 4px; }
+.handbook-list .is-pinned .handbook-row-label {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.handbook-list .is-pinned .handbook-section-title { margin-bottom: 6px; }
+@container (min-width: 1040px) {
+  .handbook-list:has(.handbook-section:not(.is-pinned) ~ .handbook-section) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 26px 40px;
+    align-items: start;
+  }
+  .handbook-list .is-pinned { grid-column: 1 / -1; }
+  .handbook-list .handbook-section:not(.is-pinned):nth-last-child(3):first-child,
+  .handbook-list .is-pinned + .handbook-section:nth-last-child(3) { grid-row: span 2; }
 }
